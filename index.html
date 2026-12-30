@@ -36,6 +36,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
   <style>
     :root {
@@ -455,8 +456,8 @@
               <button onclick="generateAIDetailedReport()" class="bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5 shadow-lg">
                 <i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Actualizar</span>
               </button>
-              <button onclick="window.print()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5">
-                <i data-lucide="printer" class="w-4 h-4"></i><span>Imprimir / PDF</span>
+              <button onclick="downloadReportAsImage()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5 shadow-lg">
+                <i data-lucide="image" class="w-4 h-4"></i><span>Descargar Imagen</span>
               </button>
             </div>
           </div>
@@ -1364,6 +1365,27 @@
       if (triggerSync && window.syncToCloud) window.syncToCloud();
     };
 
+    // Sanitization helper to prevent XSS injection from user inputs or JSON imports
+    window.escapeHTML = function(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    };
+
+    // Safe local date parser to avoid UTC timezone shift bugs (e.g. Chile UTC-3 shifting day/month)
+    window.parseLocalDate = function(dateStr) {
+      if (!dateStr) return new Date();
+      const parts = String(dateStr).split('-');
+      if (parts.length === 3) {
+        return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      }
+      return new Date(dateStr);
+    };
+
     window.formatCurrency = function(val) {
       const symbols = { CLP: '$', USD: '$', EUR: '€' };
       const sym = symbols[window.currentCurrency] || '$';
@@ -1563,19 +1585,20 @@
       reader.onload = function(evt) {
         try {
           const data = JSON.parse(evt.target.result);
-          if (data.transactions) window.transactions = data.transactions;
-          if (data.budgets) window.budgets = data.budgets;
-          if (data.savingsGoals) window.savingsGoals = data.savingsGoals;
-          if (data.members) window.members = data.members;
-          if (data.concepts) window.concepts = data.concepts;
-          if (data.paymentGroups) window.paymentGroups = data.paymentGroups;
-          if (data.matchSquads) window.matchSquads = data.matchSquads;
-          if (data.availableYears) window.availableYears = data.availableYears;
+          if (!data || typeof data !== 'object') throw new Error('Estructura inválida');
+          if (Array.isArray(data.transactions)) window.transactions = data.transactions;
+          if (Array.isArray(data.budgets)) window.budgets = data.budgets;
+          if (Array.isArray(data.savingsGoals)) window.savingsGoals = data.savingsGoals;
+          if (Array.isArray(data.members)) window.members = data.members;
+          if (Array.isArray(data.concepts)) window.concepts = data.concepts;
+          if (Array.isArray(data.paymentGroups)) window.paymentGroups = data.paymentGroups;
+          if (Array.isArray(data.matchSquads)) window.matchSquads = data.matchSquads;
+          if (Array.isArray(data.availableYears)) window.availableYears = data.availableYears;
           window.saveAllDataLocally();
           window.renderApp();
           window.showToast('Respaldo importado correctamente', 'success');
         } catch(err) {
-          window.showToast('Archivo JSON inválido', 'error');
+          window.showToast('Archivo JSON inválido o corrupto', 'error');
         }
       };
       reader.readAsText(file);
@@ -1585,7 +1608,7 @@
       const select = document.getElementById('workspace-select');
       if (!select) return;
       select.innerHTML = window.entities.map(e => `
-        <option value="${e.id}" ${e.id === window.currentEntity ? 'selected' : ''}>${e.icon} ${e.name}</option>
+        <option value="${window.escapeHTML(e.id)}" ${e.id === window.currentEntity ? 'selected' : ''}>${window.escapeHTML(e.icon)} ${window.escapeHTML(e.name)}</option>
       `).join('');
 
       const curr = window.entities.find(e => e.id === window.currentEntity);
@@ -1617,8 +1640,8 @@
       if (!tabs) return;
 
       tabs.innerHTML = window.entities.map(e => `
-        <button onclick="changeWorkspace('${e.id}'); window.renderManageProfilesModalContent();" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${e.id === window.currentEntity ? 'bg-emerald-500 text-slate-950' : 'bg-slate-950 text-slate-400'}">
-          ${e.icon} ${e.name}
+        <button data-ws-id="${window.escapeHTML(e.id)}" onclick="changeWorkspace(this.dataset.wsId); window.renderManageProfilesModalContent();" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${e.id === window.currentEntity ? 'bg-emerald-500 text-slate-950' : 'bg-slate-950 text-slate-400'}">
+          ${window.escapeHTML(e.icon)} ${window.escapeHTML(e.name)}
         </button>
       `).join('');
 
@@ -1630,8 +1653,8 @@
       if (catsGrid) {
         catsGrid.innerHTML = wsCats.map(c => `
           <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-between text-xs">
-            <span class="font-bold ${c.type === 'INCOME' ? 'text-brand-400' : 'text-rose-400'}">${c.name}</span>
-            <button onclick="deleteCategory('${c.id}')" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            <span class="font-bold ${c.type === 'INCOME' ? 'text-brand-400' : 'text-rose-400'}">${window.escapeHTML(c.name)}</span>
+            <button data-cat-id="${window.escapeHTML(c.id)}" onclick="deleteCategory(this.dataset.catId)" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
           </div>
         `).join('');
       }
@@ -1689,15 +1712,15 @@
       const isAnnual = window.reportMode === 'ANNUAL';
       const activeMonthIdx = window.currentMonth === 'ALL' ? new Date().getMonth() : Number(window.currentMonth);
 
-      const allEntityYearTxs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === window.currentYear);
+      const allEntityYearTxs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
 
       let periodTxs = allEntityYearTxs;
       let initialBalance = 0;
 
       if (!isAnnual) {
-        periodTxs = allEntityYearTxs.filter(t => new Date(t.date).getMonth() === activeMonthIdx);
+        periodTxs = allEntityYearTxs.filter(t => window.parseLocalDate(t.date).getMonth() === activeMonthIdx);
         if (window.carryoverActive) {
-          const prevTxs = allEntityYearTxs.filter(t => new Date(t.date).getMonth() < activeMonthIdx);
+          const prevTxs = allEntityYearTxs.filter(t => window.parseLocalDate(t.date).getMonth() < activeMonthIdx);
           const pInc = prevTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
           const pExp = prevTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
           initialBalance = pInc - pExp;
@@ -1705,7 +1728,7 @@
       } else {
         // Annual initial balance from previous years if carryoverActive
         if (window.carryoverActive) {
-          const prevYearsTxs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() < window.currentYear);
+          const prevYearsTxs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() < window.currentYear);
           const pyInc = prevYearsTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
           const pyExp = prevYearsTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
           initialBalance = pyInc - pyExp;
@@ -1755,7 +1778,7 @@
             <div class="flex items-center justify-between py-1.5 border-b border-slate-900">
               <span class="flex items-center gap-2 text-slate-300 font-medium">
                 <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                <span>${cat} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
+                <span>${window.escapeHTML(cat)} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
               </span>
               <span class="font-bold text-emerald-400">${window.formatCurrency(amt)}</span>
             </div>
@@ -1780,7 +1803,7 @@
             <div class="flex items-center justify-between py-1.5 border-b border-slate-900">
               <span class="flex items-center gap-2 text-slate-300 font-medium">
                 <span class="w-2 h-2 rounded-full bg-rose-400"></span>
-                <span>${cat} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
+                <span>${window.escapeHTML(cat)} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
               </span>
               <span class="font-bold text-rose-400">${window.formatCurrency(amt)}</span>
             </div>
@@ -1838,7 +1861,7 @@
         const mIncArr = new Array(12).fill(0);
         const mExpArr = new Array(12).fill(0);
         allEntityYearTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING').forEach(t => {
-          const m = new Date(t.date).getMonth();
+          const m = window.parseLocalDate(t.date).getMonth();
           if (t.type === 'INCOME') mIncArr[m] += Number(t.amount);
           else mExpArr[m] += Number(t.amount);
         });
@@ -1898,7 +1921,7 @@
             return `
               <div class="p-3.5 bg-slate-900 rounded-2xl border border-slate-800 space-y-1.5">
                 <div class="flex items-center justify-between font-bold text-white">
-                  <span>${g.icon || '📁'} ${g.name}</span>
+                  <span>${window.escapeHTML(g.icon || '📁')} ${window.escapeHTML(g.name)}</span>
                   <span class="${gNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${window.formatCurrency(gNet)}</span>
                 </div>
                 <div class="flex justify-between text-[11px] text-slate-400">
@@ -1932,6 +1955,37 @@
         : `Cierre Mensual (${monthNames[activeMonthIdx]} ${window.currentYear}) verificado para ${window.currentEntity}.`;
 
       if (window.lucide) lucide.createIcons();
+    };
+
+    // --- EXPORT DETAILED REPORT AS HIGH-RES PNG IMAGE ---
+    window.downloadReportAsImage = async function() {
+      const target = document.getElementById('printable-infographic');
+      if (!target) return;
+      if (typeof html2canvas === 'undefined') {
+        window.showToast('Cargando librería de imagen, intenta en unos segundos...', 'warning');
+        return;
+      }
+
+      window.showToast('📸 Generando imagen del reporte...', 'info');
+      try {
+        const canvas = await html2canvas(target, {
+          backgroundColor: '#0f172a',
+          scale: 2,
+          useCORS: true,
+          logging: false
+        });
+        const imgData = canvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        const periodTag = window.reportMode === 'ANNUAL'
+          ? `Anual_${window.currentYear}`
+          : `Mensual_${window.currentYear}_${window.currentMonth === 'ALL' ? new Date().getMonth() + 1 : Number(window.currentMonth) + 1}`;
+        link.download = `Balance_${window.currentEntity.replace(/\s+/g, '_')}_${periodTag}.png`;
+        link.href = imgData;
+        link.click();
+        window.showToast('✅ Imagen descargada con éxito', 'success');
+      } catch (err) {
+        window.showToast('Error al generar la imagen: ' + err.message, 'error');
+      }
     };
 
     window.saveWorkspaceConfig = function(e) {
@@ -2031,8 +2085,8 @@
       }
       container.innerHTML = grps.map(g => `
         <div class="p-2.5 bg-slate-900 rounded-xl border border-slate-800 flex items-center justify-between text-xs">
-          <span class="font-bold text-white">${g.icon} ${g.name}</span>
-          <button onclick="deletePaymentGroup('${g.id}')" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          <span class="font-bold text-white">${window.escapeHTML(g.icon)} ${window.escapeHTML(g.name)}</span>
+          <button data-grp-id="${window.escapeHTML(g.id)}" onclick="deletePaymentGroup(this.dataset.grpId)" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
         </div>
       `).join('');
       if (window.lucide) lucide.createIcons();
@@ -2071,14 +2125,14 @@
 
       const catSelect = document.getElementById('tx-concept');
       const wsCats = window.concepts.filter(c => c.entity === window.currentEntity);
-      catSelect.innerHTML = wsCats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+      catSelect.innerHTML = wsCats.map(c => `<option value="${window.escapeHTML(c.name)}">${window.escapeHTML(c.name)}</option>`).join('');
 
       const grpSelect = document.getElementById('tx-group');
       const wsGrps = window.paymentGroups.filter(g => g.entity === window.currentEntity);
       
       let grpOptions = `<option value="General" selected>General</option>`;
       if (wsGrps.length > 0) {
-        grpOptions += wsGrps.map(g => `<option value="${g.name}">${g.icon} ${g.name}</option>`).join('');
+        grpOptions += wsGrps.map(g => `<option value="${window.escapeHTML(g.name)}">${window.escapeHTML(g.icon)} ${window.escapeHTML(g.name)}</option>`).join('');
       }
       grpSelect.innerHTML = grpOptions;
 
@@ -2203,10 +2257,13 @@
       if (!tbody) return;
 
       let list = window.transactions.filter(t => t.entity === window.currentEntity);
-      list = list.filter(t => new Date(t.date).getFullYear() === window.currentYear);
+      list = list.filter(t => window.parseLocalDate(t.date).getFullYear() === window.currentYear);
       if (window.currentMonth !== 'ALL') {
-        list = list.filter(t => new Date(t.date).getMonth() === Number(window.currentMonth));
+        list = list.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
       }
+
+      // Sort descending by date for clean chronological reading
+      list.sort((a, b) => window.parseLocalDate(b.date) - window.parseLocalDate(a.date));
 
       if (list.length === 0) {
         tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-500">No hay movimientos en este período.</td></tr>`;
@@ -2218,26 +2275,353 @@
         const typeClass = t.type === 'INCOME' ? 'text-brand-400' : 'text-rose-400';
         const statusLabel = t.status === 'PAID' ? 'Pagado' : t.status === 'PENDING' ? 'Pendiente' : 'Por Pagar';
         const statusClass = t.status === 'PAID' ? 'bg-emerald-500/20 text-emerald-400' : t.status === 'PENDING' ? 'bg-rose-500/20 text-rose-400' : 'bg-amber-500/20 text-amber-400';
+        const safeId = window.escapeHTML(t.id);
 
         return `
           <tr class="hover:bg-slate-900/60 transition border-b border-slate-800/40">
-            <td class="py-2.5 px-3 text-center"><button onclick="cycleTxStatus('${t.id}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold ${statusClass}">${statusLabel}</button></td>
+            <td class="py-2.5 px-3 text-center"><button onclick="cycleTxStatus('${safeId}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold ${statusClass}">${statusLabel}</button></td>
             <td class="py-2.5 px-3 text-center text-slate-400 font-mono text-[11px]">${window.formatDateDDMMYYYY(t.date)}</td>
             <td class="py-2.5 px-3 text-center font-bold ${typeClass}">${typeLabel}</td>
-            <td class="py-2.5 px-3 text-left font-semibold text-white">${t.concept}</td>
-            <td class="py-2.5 px-3 text-left text-slate-400">${t.group || 'General'}</td>
-            <td class="py-2.5 px-3 text-center text-slate-300 truncate max-w-[160px]">${t.description}</td>
+            <td class="py-2.5 px-3 text-left font-semibold text-white">${window.escapeHTML(t.concept)}</td>
+            <td class="py-2.5 px-3 text-left text-slate-400">${window.escapeHTML(t.group || 'General')}</td>
+            <td class="py-2.5 px-3 text-center text-slate-300 truncate max-w-[160px]" title="${window.escapeHTML(t.description)}">${window.escapeHTML(t.description)}</td>
             <td class="py-2.5 px-3 text-center font-bold text-white">${window.formatCurrency(t.amount)}</td>
             <td class="py-2.5 px-3 text-center flex items-center justify-center gap-1">
-              <button onclick="duplicateToNextMonth('${t.id}')" title="Duplicar para el mes siguiente" class="text-slate-500 hover:text-brand-400 p-1"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
-              <button onclick="moveToNextMonth('${t.id}')" title="Posponer al mes siguiente" class="text-slate-500 hover:text-sky-400 p-1"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i></button>
-              <button onclick="editTransaction('${t.id}')" title="Editar" class="text-slate-500 hover:text-amber-400 p-1"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
-              <button onclick="deleteTransaction('${t.id}')" title="Eliminar" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              <button onclick="duplicateToNextMonth('${safeId}')" title="Duplicar para el mes siguiente" class="text-slate-500 hover:text-brand-400 p-1"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+              <button onclick="moveToNextMonth('${safeId}')" title="Posponer al mes siguiente" class="text-slate-500 hover:text-sky-400 p-1"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i></button>
+              <button onclick="editTransaction('${safeId}')" title="Editar" class="text-slate-500 hover:text-amber-400 p-1"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
+              <button onclick="deleteTransaction('${safeId}')" title="Eliminar" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
             </td>
           </tr>
         `;
       }).join('');
       if (window.lucide) lucide.createIcons();
+    };
+
+    window.renderPaymentGroupCards = function() {
+      const container = document.getElementById('payment-groups-cards');
+      if (!container) return;
+      
+      const wsGroups = [...window.paymentGroups.filter(g => g.entity === window.currentEntity)];
+      const allGroupNames = wsGroups.map(g => g.name);
+      if (!allGroupNames.includes('General')) {
+        wsGroups.push({ id: 'g_default', entity: window.currentEntity, name: 'General', icon: '🏷️' });
+      }
+      
+      const yearLabelEl = document.getElementById('summary-groups-year-label');
+      if (yearLabelEl) {
+        yearLabelEl.innerText = window.currentMonth === 'ALL' ? `(${window.currentYear})` : `(Mes ${Number(window.currentMonth)+1}/${window.currentYear})`;
+      }
+
+      let txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
+      if (window.currentMonth !== 'ALL') {
+        txs = txs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
+      }
+
+      container.innerHTML = wsGroups.map(g => {
+        const groupTxs = txs.filter(t => (t.group || 'General') === g.name);
+        const inc = groupTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+        const exp = groupTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+        const netPaid = inc - exp;
+        const pending = groupTxs.filter(t => t.status === 'PENDING').reduce((a, b) => a + Number(b.amount), 0);
+        const upcoming = groupTxs.filter(t => t.status === 'UPCOMING').reduce((a, b) => a + Number(b.amount), 0);
+        const netColor = netPaid >= 0 ? 'text-emerald-400' : 'text-rose-400';
+
+        return `
+          <div class="glass-card p-4 rounded-2xl border border-slate-800/90 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-xs text-white flex items-center gap-2"><span>${window.escapeHTML(g.icon || '📁')}</span> <span>${window.escapeHTML(g.name)}</span></span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-900 border border-slate-800 text-slate-400 font-mono">${groupTxs.length} mov.</span>
+            </div>
+            <div>
+              <span class="block text-[10px] text-slate-400">Neto Pagado del Mes:</span>
+              <p class="text-xl font-black ${netColor}">${netPaid < 0 ? '-' : ''}${window.formatCurrency(Math.abs(netPaid))}</p>
+            </div>
+            <div class="space-y-1 pt-2 border-t border-slate-800/60 text-xs">
+              <div class="flex justify-between text-emerald-400 font-semibold"><span>+ Ingresos:</span><span>${window.formatCurrency(inc)}</span></div>
+              <div class="flex justify-between text-rose-400 font-semibold"><span>- Egresos:</span><span>${window.formatCurrency(exp)}</span></div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <div class="p-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-center">
+                <span class="block text-[9px] text-rose-400 font-bold uppercase tracking-wider mb-0.5">PENDIENTE</span>
+                <span class="text-xs font-bold text-white">${window.formatCurrency(pending)}</span>
+              </div>
+              <div class="p-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-center">
+                <span class="block text-[9px] text-amber-400 font-bold uppercase tracking-wider mb-0.5">POR PAGAR</span>
+                <span class="text-xs font-bold text-white">${window.formatCurrency(upcoming)}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    };
+
+    window.openAddBudgetModal = function() {
+      const select = document.getElementById('budget-concept');
+      const wsCats = window.concepts.filter(c => c.entity === window.currentEntity && c.type === 'EXPENSE');
+      select.innerHTML = wsCats.map(c => `<option value="${window.escapeHTML(c.name)}">${window.escapeHTML(c.name)}</option>`).join('');
+      window.openModal('add-budget-modal');
+    };
+
+    window.addNewBudget = function(e) {
+      e.preventDefault();
+      if (!window.requireActiveSession()) return;
+      const concept = document.getElementById('budget-concept').value;
+      const amount = Number(document.getElementById('budget-amount').value);
+      // Upsert existing budget for the same category in the active entity
+      const existing = window.budgets.find(b => b.entity === window.currentEntity && b.concept === concept);
+      if (existing) {
+        existing.amount = amount;
+      } else {
+        window.budgets.push({ id: 'b_' + Date.now(), entity: window.currentEntity, concept, amount });
+      }
+      window.saveAllDataLocally();
+      window.closeModal('add-budget-modal');
+      window.renderApp();
+      window.showToast('Presupuesto guardado', 'success');
+    };
+
+    window.deleteBudget = function(id) {
+      if (!window.requireActiveSession()) return;
+      window.budgets = window.budgets.filter(b => b.id !== id);
+      window.saveAllDataLocally();
+      window.renderApp();
+      window.showToast('Presupuesto eliminado', 'info');
+    };
+
+    window.renderBudgetTable = function() {
+      const tbody = document.getElementById('budget-table-body');
+      if (!tbody) return;
+      const bList = window.budgets.filter(b => b.entity === window.currentEntity);
+      if (bList.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-500">Sin presupuestos definidos.</td></tr>`;
+        return;
+      }
+
+      let periodTxs = window.transactions.filter(t => t.entity === window.currentEntity && t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING') && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
+      if (window.currentMonth !== 'ALL') {
+        periodTxs = periodTxs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
+      }
+
+      tbody.innerHTML = bList.map(b => {
+        const limit = window.currentMonth === 'ALL' ? Number(b.amount) * 12 : Number(b.amount);
+        const spent = periodTxs.filter(t => t.concept === b.concept).reduce((acc, t) => acc + Number(t.amount), 0);
+        const diff = limit - spent;
+        const pct = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+        const pctColor = pct > 100 ? 'text-rose-400' : pct > 80 ? 'text-amber-400' : 'text-emerald-400';
+
+        return `
+          <tr class="border-b border-slate-800 hover:bg-slate-900/50">
+            <td class="p-3.5 text-white font-bold">${window.escapeHTML(b.concept)}</td>
+            <td class="p-3.5 text-right font-mono">${window.formatCurrency(limit)}</td>
+            <td class="p-3.5 text-right text-rose-400 font-mono">${window.formatCurrency(spent)}</td>
+            <td class="p-3.5 text-right font-bold font-mono ${diff >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${window.formatCurrency(diff)}</td>
+            <td class="p-3.5 text-center font-bold ${pctColor}">${pct}%</td>
+            <td class="p-3.5 text-center">
+              <button data-budget-id="${window.escapeHTML(b.id)}" onclick="deleteBudget(this.dataset.budgetId)" class="text-slate-500 hover:text-rose-400 p-1" title="Eliminar Presupuesto">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.openGoalModal = function() { window.openModal('add-goal-modal'); };
+    window.saveGoal = function(e) {
+      e.preventDefault();
+      if (!window.requireActiveSession()) return;
+      window.savingsGoals.push({ id: 'g_' + Date.now(), entity: window.currentEntity, title: document.getElementById('goal-title').value, target: Number(document.getElementById('goal-target').value), current: Number(document.getElementById('goal-current').value || 0) });
+      window.saveAllDataLocally();
+      window.closeModal('add-goal-modal');
+      window.renderApp();
+      window.showToast('Meta guardada', 'success');
+    };
+    window.addGoalFunds = function(id) {
+      if (!window.requireActiveSession()) return;
+      const g = window.savingsGoals.find(x => x.id === id);
+      if (!g) return;
+      const addStr = prompt(`Monto a abonar a "${g.title}":`, '10000');
+      const addAmt = Number(addStr);
+      if (!isNaN(addAmt) && addAmt > 0) {
+        g.current = Number(g.current || 0) + addAmt;
+        window.saveAllDataLocally();
+        window.renderApp();
+        window.showToast('Abono registrado', 'success');
+      }
+    };
+    window.deleteGoal = function(id) {
+      if (!window.requireActiveSession()) return;
+      window.savingsGoals = window.savingsGoals.filter(g => g.id !== id);
+      window.saveAllDataLocally();
+      window.renderApp();
+      window.showToast('Meta eliminada', 'info');
+    };
+    window.renderGoals = function() {
+      const container = document.getElementById('goals-container');
+      if (!container) return;
+      const list = window.savingsGoals.filter(g => g.entity === window.currentEntity);
+      if (list.length === 0) { container.innerHTML = `<div class="col-span-full p-6 text-center text-slate-500">No hay metas.</div>`; return; }
+      container.innerHTML = list.map(g => {
+        const pct = g.target > 0 ? Math.min(100, Math.round((Number(g.current) / Number(g.target)) * 100)) : 0;
+        const safeId = window.escapeHTML(g.id);
+        return `
+          <div class="glass-card p-4 rounded-2xl border border-slate-800 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="font-bold text-sm text-white">${window.escapeHTML(g.title)}</h4>
+              <button onclick="deleteGoal('${safeId}')" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            </div>
+            <div class="flex justify-between text-xs">
+              <span class="text-emerald-400 font-bold">${window.formatCurrency(g.current)} / ${window.formatCurrency(g.target)}</span>
+              <span class="font-mono text-slate-400">${pct}%</span>
+            </div>
+            <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+              <div class="bg-brand-500 h-full rounded-full transition-all" style="width: ${pct}%"></div>
+            </div>
+            <button onclick="addGoalFunds('${safeId}')" class="w-full py-1.5 bg-slate-900 hover:bg-slate-800 text-brand-400 border border-brand-500/30 rounded-xl text-xs font-bold">+ Abonar Fondo</button>
+          </div>
+        `;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.renderClubMembersTable = function() {
+      const tbody = document.getElementById('club-members-table-body');
+      if (!tbody) return;
+      const list = window.members.filter(m => m.entity === window.currentEntity);
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">No hay jugadores registrados.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map(m => {
+        const safeId = window.escapeHTML(m.id);
+        const statusMap = {
+          ACTIVE: { label: 'Activo', cls: 'text-emerald-400' },
+          RECOVERING: { label: 'Recuperación', cls: 'text-amber-400' },
+          INJURED: { label: 'Lesionado', cls: 'text-rose-400' }
+        };
+        const st = statusMap[m.status] || statusMap.ACTIVE;
+        const posText = [m.position, m.pos2, m.pos3].filter(Boolean).join(' / ') || 'Apertura';
+        return `
+          <tr onclick="openPlayerDetailModal('${safeId}')" class="hover:bg-slate-900 cursor-pointer transition border-b border-slate-800">
+            <td class="p-3.5 font-bold text-white flex items-center gap-2"><img src="${window.escapeHTML(m.avatar || 'https://placehold.co/80x80/064e3b/10b981?text=J')}" class="w-7 h-7 rounded-full object-cover"><span>${window.escapeHTML(m.name)}</span></td>
+            <td class="p-3.5 text-amber-400">${window.escapeHTML(m.division || 'SUB18')}</td>
+            <td class="p-3.5 text-slate-300">${window.escapeHTML(posText)}</td>
+            <td class="p-3.5 text-center ${st.cls} font-semibold">${st.label}</td>
+            <td class="p-3.5 text-center font-bold text-purple-400">${Number(m.fenaxScore || 82)}%</td>
+            <td class="p-3.5 text-center text-emerald-400">${m.exempt ? 'Exento' : 'Al Día'}</td>
+            <td class="p-3.5 text-center" onclick="event.stopPropagation()">
+              <button onclick="deleteMember('${safeId}')" title="Eliminar Jugador" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.deleteMember = function(id) {
+      if (!window.requireActiveSession()) return;
+      window.members = window.members.filter(m => m.id !== id);
+      window.saveAllDataLocally();
+      window.renderApp();
+      window.showToast('Jugador eliminado', 'info');
+    };
+
+    window.addNewMember = function(e) {
+      e.preventDefault();
+      if (!window.requireActiveSession()) return;
+      window.members.push({
+        id: 'm_' + Date.now(),
+        entity: window.currentEntity,
+        name: document.getElementById('mem-name').value.trim(),
+        sport: document.getElementById('mem-sport').value,
+        division: document.getElementById('mem-division').value.trim(),
+        position: document.getElementById('mem-position').value.trim(),
+        pos2: document.getElementById('mem-pos2').value.trim(),
+        pos3: document.getElementById('mem-pos3').value.trim(),
+        status: 'ACTIVE',
+        fenaxScore: 80
+      });
+      window.saveAllDataLocally();
+      window.closeModal('add-member-modal');
+      document.getElementById('mem-name').value = '';
+      window.renderApp();
+      window.showToast('Jugador registrado', 'success');
+    };
+
+    window.handlePlayerAvatarUpload = function(e) {
+      const file = e.target.files[0];
+      if (!file || !window.activePlayerDetailId) return;
+      const m = window.members.find(x => x.id === window.activePlayerDetailId);
+      if (!m) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        m.avatar = evt.target.result;
+        document.getElementById('pdetail-avatar').src = m.avatar;
+        window.saveAllDataLocally();
+        window.renderClubMembersTable();
+      };
+      reader.readAsDataURL(file);
+    };
+
+    window.openPlayerDetailModal = function(id) {
+      window.activePlayerDetailId = id;
+      const m = window.members.find(x => x.id === id);
+      if (!m) return;
+      document.getElementById('pdetail-name').innerText = m.name;
+      document.getElementById('pdetail-avatar').src = m.avatar || 'https://placehold.co/120x120/064e3b/10b981?text=R';
+      document.getElementById('pdetail-sport-text').innerText = m.sport || 'Rugby XV';
+      document.getElementById('pdetail-division').innerText = m.division || 'SUB18';
+      document.getElementById('pdetail-pos1').innerText = `1ra: ${m.position || 'Apertura'}`;
+      document.getElementById('pdetail-pos2').innerText = `2da: ${m.pos2 || 'N/A'}`;
+      document.getElementById('peval-status-select').value = m.status || 'ACTIVE';
+      document.getElementById('peval-pos1-input').value = m.position || '';
+      document.getElementById('patt-train-att').value = m.trainAtt ?? 4;
+      document.getElementById('patt-match-att').value = m.matchAtt ?? 3;
+      document.getElementById('pphys-weight').value = m.weight || '';
+      document.getElementById('pphys-height').value = m.height || '';
+      document.getElementById('pfin-exempt-check').checked = !!m.exempt;
+      document.getElementById('pfin-amt-cuota').value = m.amtCuota || '';
+      document.getElementById('pfin-amt-rifa').value = m.amtRifa || '';
+      document.getElementById('pmed-blood').value = m.bloodGroup || '';
+      document.getElementById('pcnt-phone').value = m.phone || '';
+      window.switchPlayerModalTab('eval');
+      window.openModal('player-detail-modal');
+    };
+    window.switchPlayerModalTab = function(t) {
+      ['eval', 'physical', 'finances', 'medical', 'contact'].forEach(k => {
+        document.getElementById(`pview-${k}`)?.classList.toggle('hidden', k !== t);
+        const tabBtn = document.getElementById(`ptab-${k}`);
+        if (tabBtn) {
+          tabBtn.className = k === t
+            ? 'py-2.5 px-4 border-b-2 border-emerald-500 text-emerald-400 whitespace-nowrap'
+            : 'py-2.5 px-4 border-b-2 border-transparent text-slate-400 whitespace-nowrap';
+        }
+      });
+    };
+    window.exportPlayerFichaPDF = function() { window.print(); };
+    window.savePlayerEvaluationFromModal = function() {
+      if (!window.requireActiveSession()) return;
+      const m = window.members.find(x => x.id === window.activePlayerDetailId);
+      if (m) {
+        m.status = document.getElementById('peval-status-select').value;
+        const newPos = document.getElementById('peval-pos1-input').value.trim();
+        if (newPos) m.position = newPos;
+        m.trainAtt = Number(document.getElementById('patt-train-att').value || 0);
+        m.matchAtt = Number(document.getElementById('patt-match-att').value || 0);
+        m.weight = document.getElementById('pphys-weight').value;
+        m.height = document.getElementById('pphys-height').value;
+        m.exempt = document.getElementById('pfin-exempt-check').checked;
+        m.amtCuota = document.getElementById('pfin-amt-cuota').value;
+        m.amtRifa = document.getElementById('pfin-amt-rifa').value;
+        m.bloodGroup = document.getElementById('pmed-blood').value.trim();
+        m.phone = document.getElementById('pcnt-phone').value.trim();
+        window.saveAllDataLocally();
+        window.renderClubMembersTable();
+      }
+      window.closeModal('player-detail-modal');
+      window.showToast('Ficha guardada', 'success');
     };
 
     window.renderPaymentGroupCards = function() {
@@ -2568,19 +2952,33 @@
       const input = document.getElementById('ai-chat-input');
       const box = document.getElementById('ai-chat-box');
       if (!input || !input.value.trim()) return;
-      box.innerHTML += `<div class="p-2 bg-purple-600/30 rounded-xl text-right">${input.value}</div>`;
+      const userMsg = input.value.trim();
+      const userDiv = document.createElement('div');
+      userDiv.className = 'p-2.5 bg-purple-600/30 border border-purple-500/30 rounded-xl text-right text-white';
+      userDiv.textContent = userMsg;
+      box.appendChild(userDiv);
       input.value = '';
+
+      // Contextual smart financial summary response
+      const txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
+      const inc = txs.filter(t => t.type === 'INCOME').reduce((a, b) => a + Number(b.amount), 0);
+      const exp = txs.filter(t => t.type === 'EXPENSE').reduce((a, b) => a + Number(b.amount), 0);
+      const replyDiv = document.createElement('div');
+      replyDiv.className = 'p-3 bg-slate-900 rounded-xl text-slate-300 border border-slate-800';
+      replyDiv.textContent = `🤖 Resumen (${window.currentEntity} - ${window.currentYear}): Ingresos por ${window.formatCurrency(inc)}, Egresos por ${window.formatCurrency(exp)} y Saldo Neto de ${window.formatCurrency(inc - exp)}.`;
+      box.appendChild(replyDiv);
+      box.scrollTop = box.scrollHeight;
     };
 
     // Dashboard Stats & Robust Chart Rendering Engine
     window.renderDashboardStats = function() {
-      let txs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === window.currentYear);
+      let txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
       
       let carryoverBalance = 0;
       if (window.currentMonth !== 'ALL' && window.carryoverActive) {
         const selectedMonthNum = Number(window.currentMonth);
         const prevTxs = txs.filter(t => {
-          const d = new Date(t.date);
+          const d = window.parseLocalDate(t.date);
           return d.getMonth() < selectedMonthNum;
         });
         const prevInc = prevTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
@@ -2590,7 +2988,7 @@
 
       let currentMonthTxs = txs;
       if (window.currentMonth !== 'ALL') {
-        currentMonthTxs = txs.filter(t => new Date(t.date).getMonth() === Number(window.currentMonth));
+        currentMonthTxs = txs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
       }
 
       let inc = currentMonthTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
@@ -2598,21 +2996,32 @@
       
       let totalAvailable = carryoverBalance + (inc - exp);
 
+      // Calculate budget execution percentage dynamically
+      const wsBudgets = window.budgets.filter(b => b.entity === window.currentEntity);
+      const totalBudgetLimit = wsBudgets.reduce((acc, b) => acc + (window.currentMonth === 'ALL' ? Number(b.amount) * 12 : Number(b.amount)), 0);
+      const budgetPct = totalBudgetLimit > 0 ? Math.round((exp / totalBudgetLimit) * 100) : 0;
+
       document.getElementById('stat-income').innerText = window.formatCurrency(inc);
       document.getElementById('stat-expense').innerText = window.formatCurrency(exp);
       document.getElementById('stat-balance').innerText = window.formatCurrency(totalAvailable);
+      document.getElementById('stat-budget-pct').innerText = `${budgetPct}%`;
+      const budgetBar = document.getElementById('stat-budget-bar');
+      if (budgetBar) {
+        budgetBar.style.width = `${Math.min(100, budgetPct)}%`;
+        budgetBar.className = `h-full rounded-full transition-all duration-300 ${budgetPct > 100 ? 'bg-rose-500' : 'bg-amber-400'}`;
+      }
     };
 
     window.renderCharts = function() {
       if (typeof Chart === 'undefined') return;
 
-      const txs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
+      const txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
 
       const monthlyIncome = new Array(12).fill(0);
       const monthlyExpense = new Array(12).fill(0);
 
       txs.forEach(t => {
-        const m = new Date(t.date).getMonth();
+        const m = window.parseLocalDate(t.date).getMonth();
         if (t.type === 'INCOME') monthlyIncome[m] += Number(t.amount);
         else monthlyExpense[m] += Number(t.amount);
       });
@@ -2655,7 +3064,7 @@
 
       const interannualIncome = window.availableYears.map(yr => {
         return window.transactions
-          .filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === Number(yr) && t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING'))
+          .filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === Number(yr) && t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING'))
           .reduce((a, b) => a + Number(b.amount), 0);
       });
 
