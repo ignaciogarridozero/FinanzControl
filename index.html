@@ -135,6 +135,7 @@
     @media print {
       .no-print { display: none !important; }
       body { background: white !important; color: black !important; }
+      #printable-infographic { background: white !important; color: black !important; border: none !important; box-shadow: none !important; }
     }
   </style>
 </head>
@@ -358,7 +359,7 @@
           </div>
         </section>
 
-        <!-- TAB: TRANSACTIONS -->
+        <!-- TAB: TRANSACTIONS (2-Column Grid Layout matching reference) -->
         <section id="tab-transactions" class="space-y-6 hidden">
           <div class="flex flex-wrap items-center justify-between gap-4 glass-card p-4 rounded-2xl border border-slate-800">
             <div>
@@ -436,27 +437,184 @@
           <div id="goals-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
 
-        <!-- TAB: REPORT INFOGRAPHIC -->
+        <!-- TAB: REPORT INFOGRAPHIC (Enhanced Monthly & Annual Executive Reports) -->
         <section id="tab-infographic" class="space-y-6 hidden">
           <div class="flex flex-wrap items-center justify-between gap-4 glass-card p-4 rounded-2xl border border-purple-500/30 no-print">
             <div class="flex items-center gap-3">
               <div class="p-3 bg-purple-500/20 text-purple-300 rounded-xl border border-purple-500/30"><i data-lucide="file-text" class="w-6 h-6"></i></div>
               <div>
-                <h2 class="text-base font-bold text-white">Reporte Financiero Ejecutivo Detallado</h2>
-                <p class="text-xs text-slate-400">Genera una auditoría financiera exhaustiva.</p>
+                <h2 class="text-base font-bold text-white">Centro de Reportes Ejecutivos (Mensual & Anual)</h2>
+                <p class="text-xs text-slate-400">Genera auditorías financieras visuales detalladas con análisis gráfico.</p>
               </div>
             </div>
-            <button onclick="generateAIDetailedReport()" class="bg-purple-600 hover:bg-purple-500 text-white font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 shadow-lg">
-              <i data-lucide="zap" class="w-4 h-4"></i><span>Generar Reporte IA</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button onclick="setReportMode('MONTHLY')" id="btn-rep-monthly" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white">Reporte Mensual</button>
+                <button onclick="setReportMode('ANNUAL')" id="btn-rep-annual" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white">Reporte Anual</button>
+              </div>
+              <button onclick="generateAIDetailedReport()" class="bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5 shadow-lg">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Actualizar</span>
+              </button>
+              <button onclick="window.print()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5">
+                <i data-lucide="printer" class="w-4 h-4"></i><span>Imprimir / PDF</span>
+              </button>
+            </div>
           </div>
-          <div id="printable-infographic" class="glass-card p-6 md:p-8 rounded-3xl border border-purple-500/40 space-y-6 shadow-2xl bg-slate-950/90 backdrop-blur-xl">
-            <div id="ai-infographic-content" class="space-y-6">
-              <div class="p-8 text-center text-slate-400 border border-dashed border-slate-800 rounded-2xl space-y-3">
-                <i data-lucide="bot" class="w-10 h-10 text-purple-400 mx-auto opacity-80"></i>
-                <p class="text-sm font-semibold text-slate-300">Haz clic en el botón superior para procesar los datos de tu auditoría.</p>
+
+          <!-- Printable Balance Infographic Card -->
+          <div id="printable-infographic" class="w-full max-w-5xl mx-auto bg-slate-900/95 text-slate-100 p-6 sm:p-10 rounded-3xl border border-purple-500/40 shadow-2xl space-y-8 backdrop-blur-xl">
+            
+            <!-- Header Title -->
+            <div class="text-center space-y-2 border-b border-slate-800 pb-6">
+              <span id="rep-badge-mode" class="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-purple-500/20 text-purple-300 border border-purple-500/30">INFORME MENSUAL</span>
+              <h1 id="rep-title" class="text-2xl sm:text-4xl font-black uppercase tracking-wider text-white pt-1">BALANCE EJECUTIVO</h1>
+              <p id="rep-subtitle" class="text-sm sm:text-base font-bold text-slate-400 uppercase tracking-widest">PERÍODO ACTIVO</p>
+              <div class="w-16 h-1 bg-brand-500 mx-auto rounded-full mt-3"></div>
+            </div>
+
+            <!-- Top KPIs Summary Strip -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Saldo Inicial / Arrastre</span>
+                <p id="rep-initial-balance" class="text-lg sm:text-xl font-black text-white mt-1">$0</p>
+              </div>
+              <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Ingresos Totales</span>
+                <p id="rep-kpi-incomes" class="text-lg sm:text-xl font-black text-brand-400 mt-1">$0</p>
+              </div>
+              <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Egresos Totales</span>
+                <p id="rep-kpi-expenses" class="text-lg sm:text-xl font-black text-rose-400 mt-1">$0</p>
+              </div>
+              <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tasa de Ahorro / Margen</span>
+                <p id="rep-kpi-margin" class="text-lg sm:text-xl font-black text-amber-400 mt-1">0%</p>
               </div>
             </div>
+
+            <!-- 2-Column Grid for Incomes & Expenses + Visual Doughnut Charts -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+              
+              <!-- INCOMES COLUMN -->
+              <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-5">
+                <div class="space-y-4">
+                  <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <div class="flex items-center gap-2 text-brand-400 font-extrabold text-sm">
+                      <i data-lucide="arrow-down-left" class="w-5 h-5 bg-brand-500/20 p-1 rounded-lg"></i>
+                      <span class="uppercase tracking-wider">Desglose de Ingresos</span>
+                    </div>
+                    <span id="rep-inc-count" class="text-[10px] font-mono text-slate-400">0 mov.</span>
+                  </div>
+                  <div id="rep-incomes-list" class="space-y-2.5 text-xs">
+                    <p class="text-slate-500 italic">Sin ingresos registrados.</p>
+                  </div>
+                </div>
+
+                <div class="space-y-4 pt-3 border-t border-slate-800">
+                  <div class="h-44 relative flex items-center justify-center">
+                    <canvas id="rep-chart-incomes"></canvas>
+                  </div>
+                  <div class="flex items-center justify-between font-extrabold text-sm pt-2 border-t border-slate-900">
+                    <span class="uppercase text-slate-300">Total Ingresos</span>
+                    <span id="rep-total-incomes" class="text-brand-400">$0</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- EXPENSES COLUMN -->
+              <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-5">
+                <div class="space-y-4">
+                  <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <div class="flex items-center gap-2 text-rose-400 font-extrabold text-sm">
+                      <i data-lucide="arrow-up-right" class="w-5 h-5 bg-rose-500/20 p-1 rounded-lg"></i>
+                      <span class="uppercase tracking-wider">Desglose de Gastos</span>
+                    </div>
+                    <span id="rep-exp-count" class="text-[10px] font-mono text-slate-400">0 mov.</span>
+                  </div>
+                  <div id="rep-expenses-list" class="space-y-2.5 text-xs">
+                    <p class="text-slate-500 italic">Sin gastos registrados.</p>
+                  </div>
+                </div>
+
+                <div class="space-y-4 pt-3 border-t border-slate-800">
+                  <div class="h-44 relative flex items-center justify-center">
+                    <canvas id="rep-chart-expenses"></canvas>
+                  </div>
+                  <div class="flex items-center justify-between font-extrabold text-sm pt-2 border-t border-slate-900">
+                    <span class="uppercase text-slate-300">Total Gastos</span>
+                    <span id="rep-total-expenses" class="text-rose-400">$0</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- ANNUAL ONLY: Monthly Breakdown Table & Bar Chart -->
+            <div id="rep-annual-section" class="hidden bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-5">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-sm font-extrabold text-purple-300 uppercase tracking-wider flex items-center gap-2">
+                  <i data-lucide="calendar-range" class="w-4 h-4"></i><span>Evolución Mensual del Año</span>
+                </h3>
+                <span class="text-[10px] text-slate-400 font-mono">Enero - Diciembre</span>
+              </div>
+              <div class="h-56 relative">
+                <canvas id="rep-chart-annual-bars"></canvas>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs text-slate-300 border-collapse">
+                  <thead class="bg-slate-900/90 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+                    <tr>
+                      <th class="py-2.5 px-3">Mes</th>
+                      <th class="py-2.5 px-3 text-right">Ingresos</th>
+                      <th class="py-2.5 px-3 text-right">Egresos</th>
+                      <th class="py-2.5 px-3 text-right">Balance Mes</th>
+                      <th class="py-2.5 px-3 text-right">Acumulado</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rep-annual-table-body" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- MONTHLY ONLY: Payment Groups & Pending Status Breakdown -->
+            <div id="rep-monthly-section" class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-4">
+              <h3 class="text-sm font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-2">
+                <i data-lucide="layers" class="w-4 h-4"></i><span>Estado por Grupos de Pago & Compromisos Pendientes</span>
+              </h3>
+              <div id="rep-monthly-groups-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"></div>
+            </div>
+
+            <!-- General Summary & Final Balance Box -->
+            <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6">
+              <h3 class="text-sm font-extrabold text-slate-300 uppercase tracking-wider">Consolidado Financiero Final</h3>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+                <div class="space-y-3 text-xs">
+                  <div class="flex justify-between py-1.5 border-b border-slate-900"><span class="text-slate-400">Saldo inicial / Arrastre</span><span id="rep-sum-initial" class="font-bold text-white">$0</span></div>
+                  <div class="flex justify-between py-1.5 border-b border-slate-900"><span class="text-slate-400">Total ingresos ejecutados</span><span id="rep-sum-incomes" class="font-bold text-brand-400">$0</span></div>
+                  <div class="flex justify-between py-1.5 border-b border-slate-900"><span class="text-slate-400">Total gastos ejecutados</span><span id="rep-sum-expenses" class="font-bold text-rose-400">$0</span></div>
+                  <div class="flex justify-between py-1.5 border-b border-slate-900"><span class="text-slate-400">Compromisos Por Pagar (Futuros)</span><span id="rep-sum-upcoming" class="font-bold text-amber-400">$0</span></div>
+                  <div class="flex justify-between py-2 text-sm font-black border-t border-slate-800"><span class="text-white uppercase">Saldo Final Neto</span><span id="rep-sum-final" class="text-sky-400">$0</span></div>
+                </div>
+                <div class="flex flex-col items-center justify-center p-6 bg-slate-900/90 rounded-2xl border border-slate-800 text-center space-y-2">
+                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Saldo Final Disponible</span>
+                  <p id="rep-final-badge" class="text-3xl font-black text-sky-400">$0</p>
+                  <div id="rep-health-indicator" class="flex items-center gap-1.5 text-[11px] text-emerald-400 font-semibold mt-1">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    <span>Cierre de Período Exitoso</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Footer Badge -->
+            <div class="p-4 bg-brand-500/10 border border-brand-500/30 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-brand-300">
+              <div class="flex items-center gap-2 font-bold">
+                <i data-lucide="check-circle" class="w-5 h-5 text-brand-400"></i>
+                <span id="rep-footer-msg">Resultado verificado para el espacio activo.</span>
+              </div>
+              <span class="text-[10px] text-slate-400 font-mono">Generado por FinanzControl PRO</span>
+            </div>
+
           </div>
         </section>
 
@@ -739,7 +897,7 @@
     </div>
   </div>
 
-  <!-- SETTINGS MODAL (DESIGN & CONFIGURATION RESTORED EXACTLY) -->
+  <!-- SETTINGS MODAL -->
   <div id="settings-modal" onclick="if(event.target === this) closeModal('settings-modal')" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 hidden flex items-center justify-center p-4 no-print">
     <div class="glass-card w-full max-w-lg rounded-3xl border border-slate-800 p-6 space-y-5 relative max-h-[92vh] overflow-y-auto custom-scrollbar bg-slate-950/95">
       <button onclick="closeModal('settings-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
@@ -755,7 +913,6 @@
       </div>
 
       <div class="space-y-4 text-xs">
-        <!-- Arrastre de saldo -->
         <div class="p-4 bg-slate-900 rounded-2xl border border-slate-800 flex items-center justify-between">
           <div>
             <span class="font-bold text-white block">🔄 Arrastre de Saldo de Meses Anteriores</span>
@@ -764,7 +921,6 @@
           <input type="checkbox" id="settings-carryover-check" onchange="toggleCarryover(this.checked)" class="w-4 h-4 accent-emerald-500 cursor-pointer">
         </div>
 
-        <!-- Tema de la aplicación -->
         <div class="p-4 bg-slate-900 rounded-2xl border border-slate-800 space-y-3">
           <span class="font-bold text-white block">✨ Tema de la Aplicación</span>
           <div class="space-y-2">
@@ -776,7 +932,6 @@
           </div>
         </div>
 
-        <!-- Moneda Principal -->
         <div class="p-4 bg-slate-900 rounded-2xl border border-slate-800 space-y-2">
           <span class="font-bold text-white block">Moneda Principal</span>
           <select id="settings-currency-select" onchange="changeCurrency(this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white">
@@ -786,7 +941,6 @@
           </select>
         </div>
 
-        <!-- Respaldo de Datos (JSON Offline) -->
         <div class="p-4 bg-slate-900 rounded-2xl border border-slate-800 space-y-3">
           <span class="font-bold text-white block">Respaldo de Datos (JSON Offline)</span>
           <div class="grid grid-cols-2 gap-2">
@@ -956,8 +1110,8 @@
       <h3 class="text-lg font-extrabold text-white">Novedades & Actualizaciones</h3>
       <div class="flex-1 overflow-y-auto space-y-3 pr-1 text-xs custom-scrollbar">
         <div class="p-3.5 bg-slate-900 rounded-2xl border border-purple-500/20 space-y-1">
-          <span class="font-extrabold text-purple-400">✨ Restauración de Configuración & Gráficos Robustos</span>
-          <p class="text-slate-300">Se han restaurado todas las opciones del panel de configuración (arrastre de saldo, temas, moneda, respaldos JSON) y se han optimizado los gráficos y la nómina de partido.</p>
+          <span class="font-extrabold text-purple-400">✨ Reporte Visual Estilo Balance Ejecutivo</span>
+          <p class="text-slate-300">El reporte detallado ahora genera un balance visual idéntico al diseño de referencia con desglose por categorías, porcentajes y saldo final.</p>
         </div>
       </div>
       <div class="flex justify-end pt-2 border-t border-slate-800"><button onclick="closeModal('changelog-modal')" class="bg-purple-600 text-white font-bold px-5 py-2 rounded-xl text-xs">Entendido</button></div>
@@ -1138,7 +1292,7 @@
     window.currentMonth = localStorage.getItem('fz_month') || 'ALL';
     window.currentCurrency = localStorage.getItem('fz_currency') || 'CLP';
     window.currentTheme = localStorage.getItem('fz_theme') || 'dark';
-    window.carryoverActive = localStorage.getItem('fz_carryover') !== 'false'; // por defecto true
+    window.carryoverActive = localStorage.getItem('fz_carryover') !== 'false';
     window.activeTab = 'dashboard';
     window.activePlayerDetailId = null;
     window.activeAuthTab = 'guest';
@@ -1182,6 +1336,10 @@
     let chartMonthlyComp = null;
     let chartCatDist = null;
     let chartInterannual = null;
+    let repChartIncomes = null;
+    let repChartExpenses = null;
+    let repChartAnnualBars = null;
+    window.reportMode = 'MONTHLY'; // 'MONTHLY' or 'ANNUAL'
 
     window.requireActiveSession = function() {
       if (!window.currentUser) {
@@ -1506,6 +1664,273 @@
           window.showToast('Espacio eliminado', 'info');
         };
       }
+      if (window.lucide) lucide.createIcons();
+    };
+
+    // --- DETAILED BALANCE INFOGRAPHIC GENERATOR (Monthly & Annual Modes) ---
+    window.setReportMode = function(mode) {
+      window.reportMode = mode;
+      const btnM = document.getElementById('btn-rep-monthly');
+      const btnA = document.getElementById('btn-rep-annual');
+      if (btnM && btnA) {
+        if (mode === 'MONTHLY') {
+          btnM.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white";
+          btnA.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white";
+        } else {
+          btnA.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white";
+          btnM.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white";
+        }
+      }
+      window.generateAIDetailedReport();
+    };
+
+    window.generateAIDetailedReport = function() {
+      const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+      const isAnnual = window.reportMode === 'ANNUAL';
+      const activeMonthIdx = window.currentMonth === 'ALL' ? new Date().getMonth() : Number(window.currentMonth);
+
+      const allEntityYearTxs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === window.currentYear);
+
+      let periodTxs = allEntityYearTxs;
+      let initialBalance = 0;
+
+      if (!isAnnual) {
+        periodTxs = allEntityYearTxs.filter(t => new Date(t.date).getMonth() === activeMonthIdx);
+        if (window.carryoverActive) {
+          const prevTxs = allEntityYearTxs.filter(t => new Date(t.date).getMonth() < activeMonthIdx);
+          const pInc = prevTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+          const pExp = prevTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+          initialBalance = pInc - pExp;
+        }
+      } else {
+        // Annual initial balance from previous years if carryoverActive
+        if (window.carryoverActive) {
+          const prevYearsTxs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() < window.currentYear);
+          const pyInc = prevYearsTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+          const pyExp = prevYearsTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+          initialBalance = pyInc - pyExp;
+        }
+      }
+
+      const paidOrPendingTxs = periodTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING');
+      const upcomingTxs = periodTxs.filter(t => t.status === 'UPCOMING');
+
+      const incTxs = paidOrPendingTxs.filter(t => t.type === 'INCOME');
+      const expTxs = paidOrPendingTxs.filter(t => t.type === 'EXPENSE');
+
+      const totalInc = incTxs.reduce((a, b) => a + Number(b.amount), 0);
+      const totalExp = expTxs.reduce((a, b) => a + Number(b.amount), 0);
+      const totalUpcoming = upcomingTxs.reduce((a, b) => a + Number(b.amount), 0);
+      const finalBalance = initialBalance + totalInc - totalExp;
+      const savingsMargin = totalInc > 0 ? (((totalInc - totalExp) / totalInc) * 100).toFixed(1) : '0.0';
+
+      // Titles & KPIs
+      document.getElementById('rep-badge-mode').innerText = isAnnual ? 'INFORME ANUAL CONSOLIDADO' : 'INFORME MENSUAL DETALLADO';
+      document.getElementById('rep-title').innerText = `BALANCE - ${window.currentEntity}`;
+      document.getElementById('rep-subtitle').innerText = isAnnual
+        ? `EJERCICIO ANUAL ${window.currentYear}`
+        : `MES DE ${monthNames[activeMonthIdx].toUpperCase()} ${window.currentYear}`;
+
+      document.getElementById('rep-initial-balance').innerText = window.formatCurrency(initialBalance);
+      document.getElementById('rep-kpi-incomes').innerText = window.formatCurrency(totalInc);
+      document.getElementById('rep-kpi-expenses').innerText = window.formatCurrency(totalExp);
+      document.getElementById('rep-kpi-margin').innerText = `${savingsMargin}%`;
+
+      document.getElementById('rep-inc-count').innerText = `${incTxs.length} mov.`;
+      document.getElementById('rep-exp-count').innerText = `${expTxs.length} mov.`;
+
+      // Group Incomes by Category
+      const incByCat = {};
+      incTxs.forEach(t => { incByCat[t.concept] = (incByCat[t.concept] || 0) + Number(t.amount); });
+      const keysInc = Object.keys(incByCat).sort((a, b) => incByCat[b] - incByCat[a]);
+
+      const incListEl = document.getElementById('rep-incomes-list');
+      if (keysInc.length === 0) {
+        incListEl.innerHTML = `<p class="text-slate-500 italic">Sin ingresos registrados en este período.</p>`;
+      } else {
+        incListEl.innerHTML = keysInc.map(cat => {
+          const amt = incByCat[cat];
+          const pct = totalInc > 0 ? ((amt / totalInc) * 100).toFixed(1) : 0;
+          return `
+            <div class="flex items-center justify-between py-1.5 border-b border-slate-900">
+              <span class="flex items-center gap-2 text-slate-300 font-medium">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span>${cat} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
+              </span>
+              <span class="font-bold text-emerald-400">${window.formatCurrency(amt)}</span>
+            </div>
+          `;
+        }).join('');
+      }
+      document.getElementById('rep-total-incomes').innerText = window.formatCurrency(totalInc);
+
+      // Group Expenses by Category
+      const expByCat = {};
+      expTxs.forEach(t => { expByCat[t.concept] = (expByCat[t.concept] || 0) + Number(t.amount); });
+      const keysExp = Object.keys(expByCat).sort((a, b) => expByCat[b] - expByCat[a]);
+
+      const expListEl = document.getElementById('rep-expenses-list');
+      if (keysExp.length === 0) {
+        expListEl.innerHTML = `<p class="text-slate-500 italic">Sin gastos registrados en este período.</p>`;
+      } else {
+        expListEl.innerHTML = keysExp.map(cat => {
+          const amt = expByCat[cat];
+          const pct = totalExp > 0 ? ((amt / totalExp) * 100).toFixed(1) : 0;
+          return `
+            <div class="flex items-center justify-between py-1.5 border-b border-slate-900">
+              <span class="flex items-center gap-2 text-slate-300 font-medium">
+                <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+                <span>${cat} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
+              </span>
+              <span class="font-bold text-rose-400">${window.formatCurrency(amt)}</span>
+            </div>
+          `;
+        }).join('');
+      }
+      document.getElementById('rep-total-expenses').innerText = window.formatCurrency(totalExp);
+
+      // Render Doughnut Charts inside Report
+      if (typeof Chart !== 'undefined') {
+        if (repChartIncomes) repChartIncomes.destroy();
+        const ctxInc = document.getElementById('rep-chart-incomes')?.getContext('2d');
+        if (ctxInc) {
+          repChartIncomes = new Chart(ctxInc, {
+            type: 'doughnut',
+            data: {
+              labels: keysInc.length > 0 ? keysInc : ['Sin Ingresos'],
+              datasets: [{
+                data: keysInc.length > 0 ? keysInc.map(k => incByCat[k]) : [1],
+                backgroundColor: ['#10b981', '#34d399', '#059669', '#06b6d4', '#38bdf8'],
+                borderWidth: 0
+              }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#9ca3af', font: { size: 10 } } } } }
+          });
+        }
+
+        if (repChartExpenses) repChartExpenses.destroy();
+        const ctxExp = document.getElementById('rep-chart-expenses')?.getContext('2d');
+        if (ctxExp) {
+          repChartExpenses = new Chart(ctxExp, {
+            type: 'doughnut',
+            data: {
+              labels: keysExp.length > 0 ? keysExp : ['Sin Gastos'],
+              datasets: [{
+                data: keysExp.length > 0 ? keysExp.map(k => expByCat[k]) : [1],
+                backgroundColor: ['#f43f5e', '#fb7185', '#e11d48', '#f59e0b', '#a855f7'],
+                borderWidth: 0
+              }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#9ca3af', font: { size: 10 } } } } }
+          });
+        }
+      }
+
+      // Toggle Monthly vs Annual Specific Sections
+      const annualSec = document.getElementById('rep-annual-section');
+      const monthlySec = document.getElementById('rep-monthly-section');
+
+      if (isAnnual) {
+        annualSec?.classList.remove('hidden');
+        monthlySec?.classList.add('hidden');
+
+        // Build 12-month breakdown
+        const mIncArr = new Array(12).fill(0);
+        const mExpArr = new Array(12).fill(0);
+        allEntityYearTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING').forEach(t => {
+          const m = new Date(t.date).getMonth();
+          if (t.type === 'INCOME') mIncArr[m] += Number(t.amount);
+          else mExpArr[m] += Number(t.amount);
+        });
+
+        let runningAcc = initialBalance;
+        const tbody = document.getElementById('rep-annual-table-body');
+        if (tbody) {
+          tbody.innerHTML = monthNames.map((mName, idx) => {
+            const net = mIncArr[idx] - mExpArr[idx];
+            runningAcc += net;
+            return `
+              <tr class="hover:bg-slate-900/50">
+                <td class="py-2 px-3 font-bold text-white">${mName}</td>
+                <td class="py-2 px-3 text-right text-emerald-400 font-semibold">${window.formatCurrency(mIncArr[idx])}</td>
+                <td class="py-2 px-3 text-right text-rose-400 font-semibold">${window.formatCurrency(mExpArr[idx])}</td>
+                <td class="py-2 px-3 text-right font-bold ${net >= 0 ? 'text-sky-400' : 'text-rose-400'}">${window.formatCurrency(net)}</td>
+                <td class="py-2 px-3 text-right font-mono text-slate-300">${window.formatCurrency(runningAcc)}</td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        if (typeof Chart !== 'undefined') {
+          if (repChartAnnualBars) repChartAnnualBars.destroy();
+          const ctxBars = document.getElementById('rep-chart-annual-bars')?.getContext('2d');
+          if (ctxBars) {
+            repChartAnnualBars = new Chart(ctxBars, {
+              type: 'bar',
+              data: {
+                labels: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
+                datasets: [
+                  { label: 'Ingresos', data: mIncArr, backgroundColor: '#10b981', borderRadius: 4 },
+                  { label: 'Egresos', data: mExpArr, backgroundColor: '#f43f5e', borderRadius: 4 }
+                ]
+              },
+              options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#9ca3af' } } } }
+            });
+          }
+        }
+      } else {
+        annualSec?.classList.add('hidden');
+        monthlySec?.classList.remove('hidden');
+
+        // Render Payment Groups summary for this month
+        const wsGroups = window.paymentGroups.filter(g => g.entity === window.currentEntity);
+        if (!wsGroups.some(g => g.name === 'General')) {
+          wsGroups.push({ id: 'g_def', entity: window.currentEntity, name: 'General', icon: '🏷️' });
+        }
+        const groupsGrid = document.getElementById('rep-monthly-groups-grid');
+        if (groupsGrid) {
+          groupsGrid.innerHTML = wsGroups.map(g => {
+            const gTxs = periodTxs.filter(t => (t.group || 'General') === g.name);
+            const gInc = gTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+            const gExp = gTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
+            const gUpc = gTxs.filter(t => t.status === 'UPCOMING').reduce((a, b) => a + Number(b.amount), 0);
+            const gNet = gInc - gExp;
+            return `
+              <div class="p-3.5 bg-slate-900 rounded-2xl border border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between font-bold text-white">
+                  <span>${g.icon || '📁'} ${g.name}</span>
+                  <span class="${gNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${window.formatCurrency(gNet)}</span>
+                </div>
+                <div class="flex justify-between text-[11px] text-slate-400">
+                  <span>Ing: ${window.formatCurrency(gInc)} | Egr: ${window.formatCurrency(gExp)}</span>
+                  <span class="text-amber-400">PorPagar: ${window.formatCurrency(gUpc)}</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
+      // Final General Summary
+      document.getElementById('rep-sum-initial').innerText = window.formatCurrency(initialBalance);
+      document.getElementById('rep-sum-incomes').innerText = window.formatCurrency(totalInc);
+      document.getElementById('rep-sum-expenses').innerText = window.formatCurrency(totalExp);
+      document.getElementById('rep-sum-upcoming').innerText = window.formatCurrency(totalUpcoming);
+      document.getElementById('rep-sum-final').innerText = window.formatCurrency(finalBalance);
+      document.getElementById('rep-final-badge').innerText = window.formatCurrency(finalBalance);
+      document.getElementById('rep-final-badge').className = `text-3xl font-black ${finalBalance >= 0 ? 'text-sky-400' : 'text-rose-400'}`;
+
+      const healthEl = document.getElementById('rep-health-indicator');
+      if (healthEl) {
+        healthEl.innerHTML = finalBalance >= 0
+          ? `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Superávit / Saldo Positivo</span>`
+          : `<i data-lucide="alert-circle" class="w-4 h-4 text-rose-400"></i><span class="text-rose-400">Déficit en el Período</span>`;
+      }
+
+      document.getElementById('rep-footer-msg').innerText = isAnnual
+        ? `Consolidado Anual ${window.currentYear} verificado para ${window.currentEntity}.`
+        : `Cierre Mensual (${monthNames[activeMonthIdx]} ${window.currentYear}) verificado para ${window.currentEntity}.`;
+
       if (window.lucide) lucide.createIcons();
     };
 
@@ -1973,7 +2398,7 @@
     window.exportPlayerFichaPDF = function() { window.print(); };
     window.savePlayerEvaluationFromModal = function() { window.closeModal('player-detail-modal'); window.showToast('Ficha guardada', 'success'); };
 
-    // --- RUGBY MATCH SQUAD LOGIC (Optimized) ---
+    // --- RUGBY MATCH SQUAD LOGIC ---
     window.renderMatchSquadModule = function() {
       const select = document.getElementById('match-squad-selector');
       if (!select) return;
@@ -2131,9 +2556,6 @@
       window.saveAllDataLocally();
     };
 
-    window.generateAIDetailedReport = function() {
-      document.getElementById('ai-infographic-content').innerHTML = `<div class="p-4 bg-purple-950/30 rounded-2xl text-white font-bold">Auditoría generada con éxito para ${window.currentEntity}.</div>`;
-    };
     window.processReceiptImage = function(e) {
       const file = e.target.files[0];
       if (file) {
@@ -2186,7 +2608,6 @@
 
       const txs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
 
-      // Monthly comparison
       const monthlyIncome = new Array(12).fill(0);
       const monthlyExpense = new Array(12).fill(0);
 
@@ -2212,7 +2633,6 @@
         });
       }
 
-      // Category distribution
       const catMap = {};
       txs.filter(t => t.type === 'EXPENSE').forEach(t => {
         catMap[t.concept] = (catMap[t.concept] || 0) + Number(t.amount);
@@ -2233,7 +2653,6 @@
         });
       }
 
-      // Interannual comparison
       const interannualIncome = window.availableYears.map(yr => {
         return window.transactions
           .filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === Number(yr) && t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING'))
@@ -2265,6 +2684,9 @@
       window.renderClubMembersTable();
       window.renderMatchSquadModule();
       window.renderCharts();
+      if (window.activeTab === 'infographic') {
+        window.generateAIDetailedReport();
+      }
       if (window.lucide) lucide.createIcons();
     };
 
