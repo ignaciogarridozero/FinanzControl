@@ -809,6 +809,7 @@
                 <option value="INJURED">🔴 Lesionado</option>
               </select>
               <input type="text" id="peval-pos1-input" placeholder="Posición principal" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white">
+              <input type="text" id="peval-pos2-input" placeholder="2da Posición" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white">
             </div>
           </div>
         </div>
@@ -1164,12 +1165,12 @@
           window.renderApp();
           window.showToast('Sesión activa: ' + window.currentUser.email, 'success');
         } else {
-          window.checkGuestExpiration();
-          window.updateUserUI();
+          if (typeof window.checkGuestExpiration === 'function') window.checkGuestExpiration();
+          if (typeof window.updateUserUI === 'function') window.updateUserUI();
         }
       });
     } else {
-      window.checkGuestExpiration();
+      if (typeof window.checkGuestExpiration === 'function') window.checkGuestExpiration();
     }
 
     window.handleGoogleSignIn = async function() {
@@ -1322,7 +1323,7 @@
         name: 'Plantel Principal',
         rival: '',
         tournament: '',
-        date: new Date().toISOString().split('T')[0],
+        date: '',
         venue: '',
         selections: {}
       }
@@ -1392,9 +1393,37 @@
       return sym + Number(val || 0).toLocaleString('es-CL');
     };
 
+    window.getTodayLocalStr = function() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    window.formatDateLocalStr = function(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    window.addOneMonthSafe = function(dateStr) {
+      const parts = String(dateStr || '').split('-');
+      if (parts.length !== 3) return window.getTodayLocalStr();
+      const year = Number(parts[0]);
+      const month = Number(parts[1]) - 1;
+      const day = Number(parts[2]);
+      const targetYear = month === 11 ? year + 1 : year;
+      const targetMonth = (month + 1) % 12;
+      const lastDayOfTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+      const safeDay = Math.min(day, lastDayOfTargetMonth);
+      return window.formatDateLocalStr(new Date(targetYear, targetMonth, safeDay));
+    };
+
     window.formatDateDDMMYYYY = function(dateStr) {
       if (!dateStr) return '';
-      const parts = dateStr.split('-');
+      const parts = String(dateStr).split('-');
       if (parts.length === 3) {
         return `${parts[2]}/${parts[1]}/${parts[0]}`;
       }
@@ -1417,7 +1446,8 @@
       if (guestStart) {
         const days = (Date.now() - Number(guestStart)) / (1000 * 60 * 60 * 24);
         if (days >= 30) {
-          localStorage.clear();
+          localStorage.removeItem('fz_user');
+          localStorage.removeItem('fz_guest_start_date');
           window.currentUser = null;
           window.showToast('Período de invitado expirado.', 'warning');
         }
@@ -1573,8 +1603,9 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `finanzcontrol_backup_${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `finanzcontrol_backup_${window.getTodayLocalStr()}.json`;
       a.click();
+      URL.revokeObjectURL(url);
       window.showToast('Respaldo exportado con éxito', 'success');
     };
 
@@ -1585,7 +1616,6 @@
       reader.onload = function(evt) {
         try {
           const data = JSON.parse(evt.target.result);
-          if (!data || typeof data !== 'object') throw new Error('Estructura inválida');
           if (Array.isArray(data.transactions)) window.transactions = data.transactions;
           if (Array.isArray(data.budgets)) window.budgets = data.budgets;
           if (Array.isArray(data.savingsGoals)) window.savingsGoals = data.savingsGoals;
@@ -1594,11 +1624,12 @@
           if (Array.isArray(data.paymentGroups)) window.paymentGroups = data.paymentGroups;
           if (Array.isArray(data.matchSquads)) window.matchSquads = data.matchSquads;
           if (Array.isArray(data.availableYears)) window.availableYears = data.availableYears;
+          if (Array.isArray(data.entities)) window.entities = data.entities;
           window.saveAllDataLocally();
           window.renderApp();
           window.showToast('Respaldo importado correctamente', 'success');
         } catch(err) {
-          window.showToast('Archivo JSON inválido o corrupto', 'error');
+          window.showToast('Archivo JSON inválido', 'error');
         }
       };
       reader.readAsText(file);
@@ -1690,304 +1721,6 @@
       if (window.lucide) lucide.createIcons();
     };
 
-    // --- DETAILED BALANCE INFOGRAPHIC GENERATOR (Monthly & Annual Modes) ---
-    window.setReportMode = function(mode) {
-      window.reportMode = mode;
-      const btnM = document.getElementById('btn-rep-monthly');
-      const btnA = document.getElementById('btn-rep-annual');
-      if (btnM && btnA) {
-        if (mode === 'MONTHLY') {
-          btnM.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white";
-          btnA.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white";
-        } else {
-          btnA.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white";
-          btnM.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white";
-        }
-      }
-      window.generateAIDetailedReport();
-    };
-
-    window.generateAIDetailedReport = function() {
-      const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-      const isAnnual = window.reportMode === 'ANNUAL';
-      const activeMonthIdx = window.currentMonth === 'ALL' ? new Date().getMonth() : Number(window.currentMonth);
-
-      const allEntityYearTxs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
-
-      let periodTxs = allEntityYearTxs;
-      let initialBalance = 0;
-
-      if (!isAnnual) {
-        periodTxs = allEntityYearTxs.filter(t => window.parseLocalDate(t.date).getMonth() === activeMonthIdx);
-        if (window.carryoverActive) {
-          const prevTxs = allEntityYearTxs.filter(t => window.parseLocalDate(t.date).getMonth() < activeMonthIdx);
-          const pInc = prevTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-          const pExp = prevTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-          initialBalance = pInc - pExp;
-        }
-      } else {
-        // Annual initial balance from previous years if carryoverActive
-        if (window.carryoverActive) {
-          const prevYearsTxs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() < window.currentYear);
-          const pyInc = prevYearsTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-          const pyExp = prevYearsTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-          initialBalance = pyInc - pyExp;
-        }
-      }
-
-      const paidOrPendingTxs = periodTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING');
-      const upcomingTxs = periodTxs.filter(t => t.status === 'UPCOMING');
-
-      const incTxs = paidOrPendingTxs.filter(t => t.type === 'INCOME');
-      const expTxs = paidOrPendingTxs.filter(t => t.type === 'EXPENSE');
-
-      const totalInc = incTxs.reduce((a, b) => a + Number(b.amount), 0);
-      const totalExp = expTxs.reduce((a, b) => a + Number(b.amount), 0);
-      const totalUpcoming = upcomingTxs.reduce((a, b) => a + Number(b.amount), 0);
-      const finalBalance = initialBalance + totalInc - totalExp;
-      const savingsMargin = totalInc > 0 ? (((totalInc - totalExp) / totalInc) * 100).toFixed(1) : '0.0';
-
-      // Titles & KPIs
-      document.getElementById('rep-badge-mode').innerText = isAnnual ? 'INFORME ANUAL CONSOLIDADO' : 'INFORME MENSUAL DETALLADO';
-      document.getElementById('rep-title').innerText = `BALANCE - ${window.currentEntity}`;
-      document.getElementById('rep-subtitle').innerText = isAnnual
-        ? `EJERCICIO ANUAL ${window.currentYear}`
-        : `MES DE ${monthNames[activeMonthIdx].toUpperCase()} ${window.currentYear}`;
-
-      document.getElementById('rep-initial-balance').innerText = window.formatCurrency(initialBalance);
-      document.getElementById('rep-kpi-incomes').innerText = window.formatCurrency(totalInc);
-      document.getElementById('rep-kpi-expenses').innerText = window.formatCurrency(totalExp);
-      document.getElementById('rep-kpi-margin').innerText = `${savingsMargin}%`;
-
-      document.getElementById('rep-inc-count').innerText = `${incTxs.length} mov.`;
-      document.getElementById('rep-exp-count').innerText = `${expTxs.length} mov.`;
-
-      // Group Incomes by Category
-      const incByCat = {};
-      incTxs.forEach(t => { incByCat[t.concept] = (incByCat[t.concept] || 0) + Number(t.amount); });
-      const keysInc = Object.keys(incByCat).sort((a, b) => incByCat[b] - incByCat[a]);
-
-      const incListEl = document.getElementById('rep-incomes-list');
-      if (keysInc.length === 0) {
-        incListEl.innerHTML = `<p class="text-slate-500 italic">Sin ingresos registrados en este período.</p>`;
-      } else {
-        incListEl.innerHTML = keysInc.map(cat => {
-          const amt = incByCat[cat];
-          const pct = totalInc > 0 ? ((amt / totalInc) * 100).toFixed(1) : 0;
-          return `
-            <div class="flex items-center justify-between py-1.5 border-b border-slate-900">
-              <span class="flex items-center gap-2 text-slate-300 font-medium">
-                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                <span>${window.escapeHTML(cat)} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
-              </span>
-              <span class="font-bold text-emerald-400">${window.formatCurrency(amt)}</span>
-            </div>
-          `;
-        }).join('');
-      }
-      document.getElementById('rep-total-incomes').innerText = window.formatCurrency(totalInc);
-
-      // Group Expenses by Category
-      const expByCat = {};
-      expTxs.forEach(t => { expByCat[t.concept] = (expByCat[t.concept] || 0) + Number(t.amount); });
-      const keysExp = Object.keys(expByCat).sort((a, b) => expByCat[b] - expByCat[a]);
-
-      const expListEl = document.getElementById('rep-expenses-list');
-      if (keysExp.length === 0) {
-        expListEl.innerHTML = `<p class="text-slate-500 italic">Sin gastos registrados en este período.</p>`;
-      } else {
-        expListEl.innerHTML = keysExp.map(cat => {
-          const amt = expByCat[cat];
-          const pct = totalExp > 0 ? ((amt / totalExp) * 100).toFixed(1) : 0;
-          return `
-            <div class="flex items-center justify-between py-1.5 border-b border-slate-900">
-              <span class="flex items-center gap-2 text-slate-300 font-medium">
-                <span class="w-2 h-2 rounded-full bg-rose-400"></span>
-                <span>${window.escapeHTML(cat)} <span class="text-[10px] text-slate-500 font-mono">(${pct}%)</span></span>
-              </span>
-              <span class="font-bold text-rose-400">${window.formatCurrency(amt)}</span>
-            </div>
-          `;
-        }).join('');
-      }
-      document.getElementById('rep-total-expenses').innerText = window.formatCurrency(totalExp);
-
-      // Render Doughnut Charts inside Report
-      if (typeof Chart !== 'undefined') {
-        if (repChartIncomes) repChartIncomes.destroy();
-        const ctxInc = document.getElementById('rep-chart-incomes')?.getContext('2d');
-        if (ctxInc) {
-          repChartIncomes = new Chart(ctxInc, {
-            type: 'doughnut',
-            data: {
-              labels: keysInc.length > 0 ? keysInc : ['Sin Ingresos'],
-              datasets: [{
-                data: keysInc.length > 0 ? keysInc.map(k => incByCat[k]) : [1],
-                backgroundColor: ['#10b981', '#34d399', '#059669', '#06b6d4', '#38bdf8'],
-                borderWidth: 0
-              }]
-            },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#9ca3af', font: { size: 10 } } } } }
-          });
-        }
-
-        if (repChartExpenses) repChartExpenses.destroy();
-        const ctxExp = document.getElementById('rep-chart-expenses')?.getContext('2d');
-        if (ctxExp) {
-          repChartExpenses = new Chart(ctxExp, {
-            type: 'doughnut',
-            data: {
-              labels: keysExp.length > 0 ? keysExp : ['Sin Gastos'],
-              datasets: [{
-                data: keysExp.length > 0 ? keysExp.map(k => expByCat[k]) : [1],
-                backgroundColor: ['#f43f5e', '#fb7185', '#e11d48', '#f59e0b', '#a855f7'],
-                borderWidth: 0
-              }]
-            },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#9ca3af', font: { size: 10 } } } } }
-          });
-        }
-      }
-
-      // Toggle Monthly vs Annual Specific Sections
-      const annualSec = document.getElementById('rep-annual-section');
-      const monthlySec = document.getElementById('rep-monthly-section');
-
-      if (isAnnual) {
-        annualSec?.classList.remove('hidden');
-        monthlySec?.classList.add('hidden');
-
-        // Build 12-month breakdown
-        const mIncArr = new Array(12).fill(0);
-        const mExpArr = new Array(12).fill(0);
-        allEntityYearTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING').forEach(t => {
-          const m = window.parseLocalDate(t.date).getMonth();
-          if (t.type === 'INCOME') mIncArr[m] += Number(t.amount);
-          else mExpArr[m] += Number(t.amount);
-        });
-
-        let runningAcc = initialBalance;
-        const tbody = document.getElementById('rep-annual-table-body');
-        if (tbody) {
-          tbody.innerHTML = monthNames.map((mName, idx) => {
-            const net = mIncArr[idx] - mExpArr[idx];
-            runningAcc += net;
-            return `
-              <tr class="hover:bg-slate-900/50">
-                <td class="py-2 px-3 font-bold text-white">${mName}</td>
-                <td class="py-2 px-3 text-right text-emerald-400 font-semibold">${window.formatCurrency(mIncArr[idx])}</td>
-                <td class="py-2 px-3 text-right text-rose-400 font-semibold">${window.formatCurrency(mExpArr[idx])}</td>
-                <td class="py-2 px-3 text-right font-bold ${net >= 0 ? 'text-sky-400' : 'text-rose-400'}">${window.formatCurrency(net)}</td>
-                <td class="py-2 px-3 text-right font-mono text-slate-300">${window.formatCurrency(runningAcc)}</td>
-              </tr>
-            `;
-          }).join('');
-        }
-
-        if (typeof Chart !== 'undefined') {
-          if (repChartAnnualBars) repChartAnnualBars.destroy();
-          const ctxBars = document.getElementById('rep-chart-annual-bars')?.getContext('2d');
-          if (ctxBars) {
-            repChartAnnualBars = new Chart(ctxBars, {
-              type: 'bar',
-              data: {
-                labels: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
-                datasets: [
-                  { label: 'Ingresos', data: mIncArr, backgroundColor: '#10b981', borderRadius: 4 },
-                  { label: 'Egresos', data: mExpArr, backgroundColor: '#f43f5e', borderRadius: 4 }
-                ]
-              },
-              options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#9ca3af' } } } }
-            });
-          }
-        }
-      } else {
-        annualSec?.classList.add('hidden');
-        monthlySec?.classList.remove('hidden');
-
-        // Render Payment Groups summary for this month
-        const wsGroups = window.paymentGroups.filter(g => g.entity === window.currentEntity);
-        if (!wsGroups.some(g => g.name === 'General')) {
-          wsGroups.push({ id: 'g_def', entity: window.currentEntity, name: 'General', icon: '🏷️' });
-        }
-        const groupsGrid = document.getElementById('rep-monthly-groups-grid');
-        if (groupsGrid) {
-          groupsGrid.innerHTML = wsGroups.map(g => {
-            const gTxs = periodTxs.filter(t => (t.group || 'General') === g.name);
-            const gInc = gTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-            const gExp = gTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-            const gUpc = gTxs.filter(t => t.status === 'UPCOMING').reduce((a, b) => a + Number(b.amount), 0);
-            const gNet = gInc - gExp;
-            return `
-              <div class="p-3.5 bg-slate-900 rounded-2xl border border-slate-800 space-y-1.5">
-                <div class="flex items-center justify-between font-bold text-white">
-                  <span>${window.escapeHTML(g.icon || '📁')} ${window.escapeHTML(g.name)}</span>
-                  <span class="${gNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${window.formatCurrency(gNet)}</span>
-                </div>
-                <div class="flex justify-between text-[11px] text-slate-400">
-                  <span>Ing: ${window.formatCurrency(gInc)} | Egr: ${window.formatCurrency(gExp)}</span>
-                  <span class="text-amber-400">PorPagar: ${window.formatCurrency(gUpc)}</span>
-                </div>
-              </div>
-            `;
-          }).join('');
-        }
-      }
-
-      // Final General Summary
-      document.getElementById('rep-sum-initial').innerText = window.formatCurrency(initialBalance);
-      document.getElementById('rep-sum-incomes').innerText = window.formatCurrency(totalInc);
-      document.getElementById('rep-sum-expenses').innerText = window.formatCurrency(totalExp);
-      document.getElementById('rep-sum-upcoming').innerText = window.formatCurrency(totalUpcoming);
-      document.getElementById('rep-sum-final').innerText = window.formatCurrency(finalBalance);
-      document.getElementById('rep-final-badge').innerText = window.formatCurrency(finalBalance);
-      document.getElementById('rep-final-badge').className = `text-3xl font-black ${finalBalance >= 0 ? 'text-sky-400' : 'text-rose-400'}`;
-
-      const healthEl = document.getElementById('rep-health-indicator');
-      if (healthEl) {
-        healthEl.innerHTML = finalBalance >= 0
-          ? `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Superávit / Saldo Positivo</span>`
-          : `<i data-lucide="alert-circle" class="w-4 h-4 text-rose-400"></i><span class="text-rose-400">Déficit en el Período</span>`;
-      }
-
-      document.getElementById('rep-footer-msg').innerText = isAnnual
-        ? `Consolidado Anual ${window.currentYear} verificado para ${window.currentEntity}.`
-        : `Cierre Mensual (${monthNames[activeMonthIdx]} ${window.currentYear}) verificado para ${window.currentEntity}.`;
-
-      if (window.lucide) lucide.createIcons();
-    };
-
-    // --- EXPORT DETAILED REPORT AS HIGH-RES PNG IMAGE ---
-    window.downloadReportAsImage = async function() {
-      const target = document.getElementById('printable-infographic');
-      if (!target) return;
-      if (typeof html2canvas === 'undefined') {
-        window.showToast('Cargando librería de imagen, intenta en unos segundos...', 'warning');
-        return;
-      }
-
-      window.showToast('📸 Generando imagen del reporte...', 'info');
-      try {
-        const canvas = await html2canvas(target, {
-          backgroundColor: '#0f172a',
-          scale: 2,
-          useCORS: true,
-          logging: false
-        });
-        const imgData = canvas.toDataURL('image/png');
-        const link = document.createElement('a');
-        const periodTag = window.reportMode === 'ANNUAL'
-          ? `Anual_${window.currentYear}`
-          : `Mensual_${window.currentYear}_${window.currentMonth === 'ALL' ? new Date().getMonth() + 1 : Number(window.currentMonth) + 1}`;
-        link.download = `Balance_${window.currentEntity.replace(/\s+/g, '_')}_${periodTag}.png`;
-        link.href = imgData;
-        link.click();
-        window.showToast('✅ Imagen descargada con éxito', 'success');
-      } catch (err) {
-        window.showToast('Error al generar la imagen: ' + err.message, 'error');
-      }
-    };
-
     window.saveWorkspaceConfig = function(e) {
       e.preventDefault();
       if (!window.requireActiveSession()) return;
@@ -2001,7 +1734,7 @@
       }
 
       window.entities.push({ id: name, name, icon: emoji, isClub });
-      window.concepts.push({ id: 'c_' + Date.now(), entity: name, name: 'Cuota Social', type: 'INCOME' });
+      window.concepts.push({ id: 'c_' + Date.now(), entity: name, name: 'General', type: 'EXPENSE' });
       window.saveAllDataLocally();
       window.changeWorkspace(name);
       window.renderManageProfilesModalContent();
@@ -2015,6 +1748,7 @@
       if (!window.requireActiveSession()) return;
       const name = document.getElementById('new-cat-name').value.trim();
       const type = document.getElementById('new-cat-type').value;
+      if (!name) return;
       window.concepts.push({ id: 'c_' + Date.now(), entity: window.currentEntity, name, type });
       window.saveAllDataLocally();
       window.renderManageProfilesModalContent();
@@ -2034,6 +1768,8 @@
       const select = document.getElementById('filter-year');
       if (!select) return;
       select.innerHTML = window.availableYears.map(y => `<option value="${y}" ${Number(y) === Number(window.currentYear) ? 'selected' : ''}>Año ${y}</option>`).join('');
+      const monthSelect = document.getElementById('filter-month');
+      if (monthSelect) monthSelect.value = window.currentMonth;
     };
 
     window.handleYearChange = function(val) {
@@ -2121,11 +1857,15 @@
       document.getElementById('tx-modal-title').innerText = 'Nuevo Movimiento';
       document.getElementById('tx-amount').value = '';
       document.getElementById('tx-desc').value = '';
-      document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+      document.getElementById('tx-date').value = window.getTodayLocalStr();
 
       const catSelect = document.getElementById('tx-concept');
       const wsCats = window.concepts.filter(c => c.entity === window.currentEntity);
-      catSelect.innerHTML = wsCats.map(c => `<option value="${window.escapeHTML(c.name)}">${window.escapeHTML(c.name)}</option>`).join('');
+      if (wsCats.length === 0) {
+        catSelect.innerHTML = `<option value="General">General</option>`;
+      } else {
+        catSelect.innerHTML = wsCats.map(c => `<option value="${window.escapeHTML(c.name)}">${window.escapeHTML(c.name)}</option>`).join('');
+      }
 
       const grpSelect = document.getElementById('tx-group');
       const wsGrps = window.paymentGroups.filter(g => g.entity === window.currentEntity);
@@ -2149,12 +1889,26 @@
       document.getElementById('tx-amount').value = tx.amount;
       document.getElementById('tx-status').value = tx.status;
       document.getElementById('tx-date').value = tx.date;
-      document.getElementById('tx-concept').value = tx.concept;
+
+      const catSelect = document.getElementById('tx-concept');
+      if (!Array.from(catSelect.options).some(o => o.value === tx.concept)) {
+        const opt = document.createElement('option');
+        opt.value = tx.concept;
+        opt.text = tx.concept;
+        catSelect.appendChild(opt);
+      }
+      catSelect.value = tx.concept;
       
       const grpSelect = document.getElementById('tx-group');
       const wsGrps = window.paymentGroups.filter(g => g.entity === window.currentEntity);
-      let grpOptions = `<option value="General">General</option>` + wsGrps.map(g => `<option value="${g.name}">${g.icon} ${g.name}</option>`).join('');
+      let grpOptions = `<option value="General">General</option>` + wsGrps.map(g => `<option value="${window.escapeHTML(g.name)}">${window.escapeHTML(g.icon)} ${window.escapeHTML(g.name)}</option>`).join('');
       grpSelect.innerHTML = grpOptions;
+      if (!Array.from(grpSelect.options).some(o => o.value === (tx.group || 'General'))) {
+        const opt = document.createElement('option');
+        opt.value = tx.group;
+        opt.text = tx.group;
+        grpSelect.appendChild(opt);
+      }
       grpSelect.value = tx.group || 'General';
 
       document.getElementById('tx-desc').value = tx.description;
@@ -2169,7 +1923,7 @@
       const amount = Number(document.getElementById('tx-amount').value);
       const status = document.getElementById('tx-status').value;
       const date = document.getElementById('tx-date').value;
-      const concept = document.getElementById('tx-concept').value;
+      const concept = document.getElementById('tx-concept').value || 'General';
       const group = document.getElementById('tx-group').value || 'General';
       const description = document.getElementById('tx-desc').value;
 
@@ -2178,6 +1932,12 @@
         if (tx) Object.assign(tx, { type, amount, status, date, concept, group, description });
       } else {
         window.transactions.push({ id: 'tx_' + Date.now(), entity: window.currentEntity, type, amount, status, date, concept, group, description });
+      }
+
+      const txYear = window.parseLocalDate(date).getFullYear();
+      if (!isNaN(txYear) && !window.availableYears.includes(txYear)) {
+        window.availableYears.push(txYear);
+        window.availableYears.sort();
       }
 
       window.saveAllDataLocally();
@@ -2208,9 +1968,7 @@
       if (!window.requireActiveSession()) return;
       const tx = window.transactions.find(t => t.id === id);
       if (!tx) return;
-      const d = new Date(tx.date + 'T00:00:00');
-      d.setMonth(d.getMonth() + 1);
-      const newDate = d.toISOString().split('T')[0];
+      const newDate = window.addOneMonthSafe(tx.date);
       
       window.transactions.push({
         id: 'tx_' + Date.now(),
@@ -2224,7 +1982,7 @@
         description: tx.description
       });
 
-      const year = d.getFullYear();
+      const year = window.parseLocalDate(newDate).getFullYear();
       if (!window.availableYears.includes(year)) {
         window.availableYears.push(year);
         window.availableYears.sort();
@@ -2239,10 +1997,8 @@
       if (!window.requireActiveSession()) return;
       const tx = window.transactions.find(t => t.id === id);
       if (!tx) return;
-      const d = new Date(tx.date + 'T00:00:00');
-      d.setMonth(d.getMonth() + 1);
-      tx.date = d.toISOString().split('T')[0];
-      const year = d.getFullYear();
+      tx.date = window.addOneMonthSafe(tx.date);
+      const year = window.parseLocalDate(tx.date).getFullYear();
       if (!window.availableYears.includes(year)) {
         window.availableYears.push(year);
         window.availableYears.sort();
@@ -2262,9 +2018,6 @@
         list = list.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
       }
 
-      // Sort descending by date for clean chronological reading
-      list.sort((a, b) => window.parseLocalDate(b.date) - window.parseLocalDate(a.date));
-
       if (list.length === 0) {
         tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-500">No hay movimientos en este período.</td></tr>`;
         return;
@@ -2279,7 +2032,7 @@
 
         return `
           <tr class="hover:bg-slate-900/60 transition border-b border-slate-800/40">
-            <td class="py-2.5 px-3 text-center"><button onclick="cycleTxStatus('${safeId}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold ${statusClass}">${statusLabel}</button></td>
+            <td class="py-2.5 px-3 text-center"><button data-id="${safeId}" onclick="cycleTxStatus(this.dataset.id)" class="px-2.5 py-1 rounded-full text-[10px] font-bold ${statusClass}">${statusLabel}</button></td>
             <td class="py-2.5 px-3 text-center text-slate-400 font-mono text-[11px]">${window.formatDateDDMMYYYY(t.date)}</td>
             <td class="py-2.5 px-3 text-center font-bold ${typeClass}">${typeLabel}</td>
             <td class="py-2.5 px-3 text-left font-semibold text-white">${window.escapeHTML(t.concept)}</td>
@@ -2287,10 +2040,10 @@
             <td class="py-2.5 px-3 text-center text-slate-300 truncate max-w-[160px]" title="${window.escapeHTML(t.description)}">${window.escapeHTML(t.description)}</td>
             <td class="py-2.5 px-3 text-center font-bold text-white">${window.formatCurrency(t.amount)}</td>
             <td class="py-2.5 px-3 text-center flex items-center justify-center gap-1">
-              <button onclick="duplicateToNextMonth('${safeId}')" title="Duplicar para el mes siguiente" class="text-slate-500 hover:text-brand-400 p-1"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
-              <button onclick="moveToNextMonth('${safeId}')" title="Posponer al mes siguiente" class="text-slate-500 hover:text-sky-400 p-1"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i></button>
-              <button onclick="editTransaction('${safeId}')" title="Editar" class="text-slate-500 hover:text-amber-400 p-1"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
-              <button onclick="deleteTransaction('${safeId}')" title="Eliminar" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              <button data-id="${safeId}" onclick="duplicateToNextMonth(this.dataset.id)" title="Duplicar para el mes siguiente" class="text-slate-500 hover:text-brand-400 p-1"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+              <button data-id="${safeId}" onclick="moveToNextMonth(this.dataset.id)" title="Posponer al mes siguiente" class="text-slate-500 hover:text-sky-400 p-1"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i></button>
+              <button data-id="${safeId}" onclick="editTransaction(this.dataset.id)" title="Editar" class="text-slate-500 hover:text-amber-400 p-1"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
+              <button data-id="${safeId}" onclick="deleteTransaction(this.dataset.id)" title="Eliminar" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
             </td>
           </tr>
         `;
@@ -2302,7 +2055,7 @@
       const container = document.getElementById('payment-groups-cards');
       if (!container) return;
       
-      const wsGroups = [...window.paymentGroups.filter(g => g.entity === window.currentEntity)];
+      const wsGroups = window.paymentGroups.filter(g => g.entity === window.currentEntity);
       const allGroupNames = wsGroups.map(g => g.name);
       if (!allGroupNames.includes('General')) {
         wsGroups.push({ id: 'g_default', entity: window.currentEntity, name: 'General', icon: '🏷️' });
@@ -2317,6 +2070,14 @@
       if (window.currentMonth !== 'ALL') {
         txs = txs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
       }
+
+      // Also include any ad-hoc group names present in transactions that aren't in wsGroups
+      txs.forEach(t => {
+        const gName = t.group || 'General';
+        if (!wsGroups.some(wg => wg.name === gName)) {
+          wsGroups.push({ id: 'g_auto_' + gName, entity: window.currentEntity, name: gName, icon: '📁' });
+        }
+      });
 
       container.innerHTML = wsGroups.map(g => {
         const groupTxs = txs.filter(t => (t.group || 'General') === g.name);
@@ -2334,7 +2095,7 @@
               <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-900 border border-slate-800 text-slate-400 font-mono">${groupTxs.length} mov.</span>
             </div>
             <div>
-              <span class="block text-[10px] text-slate-400">Neto Pagado del Mes:</span>
+              <span class="block text-[10px] text-slate-400">Neto Pagado del Período:</span>
               <p class="text-xl font-black ${netColor}">${netPaid < 0 ? '-' : ''}${window.formatCurrency(Math.abs(netPaid))}</p>
             </div>
             <div class="space-y-1 pt-2 border-t border-slate-800/60 text-xs">
@@ -2359,7 +2120,9 @@
     window.openAddBudgetModal = function() {
       const select = document.getElementById('budget-concept');
       const wsCats = window.concepts.filter(c => c.entity === window.currentEntity && c.type === 'EXPENSE');
-      select.innerHTML = wsCats.map(c => `<option value="${window.escapeHTML(c.name)}">${window.escapeHTML(c.name)}</option>`).join('');
+      select.innerHTML = wsCats.length > 0
+        ? wsCats.map(c => `<option value="${window.escapeHTML(c.name)}">${window.escapeHTML(c.name)}</option>`).join('')
+        : `<option value="General">General</option>`;
       window.openModal('add-budget-modal');
     };
 
@@ -2368,7 +2131,6 @@
       if (!window.requireActiveSession()) return;
       const concept = document.getElementById('budget-concept').value;
       const amount = Number(document.getElementById('budget-amount').value);
-      // Upsert existing budget for the same category in the active entity
       const existing = window.budgets.find(b => b.entity === window.currentEntity && b.concept === concept);
       if (existing) {
         existing.amount = amount;
@@ -2398,29 +2160,27 @@
         return;
       }
 
-      let periodTxs = window.transactions.filter(t => t.entity === window.currentEntity && t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING') && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
+      let txs = window.transactions.filter(t => t.entity === window.currentEntity && t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING') && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
       if (window.currentMonth !== 'ALL') {
-        periodTxs = periodTxs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
+        txs = txs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
       }
 
       tbody.innerHTML = bList.map(b => {
-        const limit = window.currentMonth === 'ALL' ? Number(b.amount) * 12 : Number(b.amount);
-        const spent = periodTxs.filter(t => t.concept === b.concept).reduce((acc, t) => acc + Number(t.amount), 0);
-        const diff = limit - spent;
-        const pct = limit > 0 ? Math.round((spent / limit) * 100) : 0;
-        const pctColor = pct > 100 ? 'text-rose-400' : pct > 80 ? 'text-amber-400' : 'text-emerald-400';
+        const executed = txs.filter(t => t.concept === b.concept).reduce((acc, t) => acc + Number(t.amount), 0);
+        const diff = Number(b.amount) - executed;
+        const pct = b.amount > 0 ? Math.round((executed / Number(b.amount)) * 100) : 0;
+        const diffClass = diff >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const pctClass = pct > 100 ? 'text-rose-400 font-bold' : pct >= 80 ? 'text-amber-400 font-bold' : 'text-emerald-400';
 
         return `
-          <tr class="border-b border-slate-800 hover:bg-slate-900/50">
+          <tr class="border-b border-slate-800 hover:bg-slate-900/40 transition">
             <td class="p-3.5 text-white font-bold">${window.escapeHTML(b.concept)}</td>
-            <td class="p-3.5 text-right font-mono">${window.formatCurrency(limit)}</td>
-            <td class="p-3.5 text-right text-rose-400 font-mono">${window.formatCurrency(spent)}</td>
-            <td class="p-3.5 text-right font-bold font-mono ${diff >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${window.formatCurrency(diff)}</td>
-            <td class="p-3.5 text-center font-bold ${pctColor}">${pct}%</td>
+            <td class="p-3.5 text-right font-mono">${window.formatCurrency(b.amount)}</td>
+            <td class="p-3.5 text-right text-rose-400 font-mono">${window.formatCurrency(executed)}</td>
+            <td class="p-3.5 text-right ${diffClass} font-mono">${diff < 0 ? '-' : ''}${window.formatCurrency(Math.abs(diff))}</td>
+            <td class="p-3.5 text-center ${pctClass}">${pct}%</td>
             <td class="p-3.5 text-center">
-              <button data-budget-id="${window.escapeHTML(b.id)}" onclick="deleteBudget(this.dataset.budgetId)" class="text-slate-500 hover:text-rose-400 p-1" title="Eliminar Presupuesto">
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              </button>
+              <button data-id="${window.escapeHTML(b.id)}" onclick="deleteBudget(this.dataset.id)" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
             </td>
           </tr>
         `;
@@ -2435,21 +2195,19 @@
       window.savingsGoals.push({ id: 'g_' + Date.now(), entity: window.currentEntity, title: document.getElementById('goal-title').value, target: Number(document.getElementById('goal-target').value), current: Number(document.getElementById('goal-current').value || 0) });
       window.saveAllDataLocally();
       window.closeModal('add-goal-modal');
+      document.getElementById('goal-title').value = '';
+      document.getElementById('goal-target').value = '';
+      document.getElementById('goal-current').value = '';
       window.renderApp();
       window.showToast('Meta guardada', 'success');
     };
-    window.addGoalFunds = function(id) {
+    window.contributeGoal = function(id, delta) {
       if (!window.requireActiveSession()) return;
       const g = window.savingsGoals.find(x => x.id === id);
       if (!g) return;
-      const addStr = prompt(`Monto a abonar a "${g.title}":`, '10000');
-      const addAmt = Number(addStr);
-      if (!isNaN(addAmt) && addAmt > 0) {
-        g.current = Number(g.current || 0) + addAmt;
-        window.saveAllDataLocally();
-        window.renderApp();
-        window.showToast('Abono registrado', 'success');
-      }
+      g.current = Math.max(0, Number(g.current || 0) + delta);
+      window.saveAllDataLocally();
+      window.renderApp();
     };
     window.deleteGoal = function(id) {
       if (!window.requireActiveSession()) return;
@@ -2470,16 +2228,19 @@
           <div class="glass-card p-4 rounded-2xl border border-slate-800 space-y-3">
             <div class="flex items-center justify-between">
               <h4 class="font-bold text-sm text-white">${window.escapeHTML(g.title)}</h4>
-              <button onclick="deleteGoal('${safeId}')" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              <button data-id="${safeId}" onclick="deleteGoal(this.dataset.id)" class="text-slate-500 hover:text-rose-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
             </div>
-            <div class="flex justify-between text-xs">
+            <div class="flex justify-between items-baseline text-xs">
               <span class="text-emerald-400 font-bold">${window.formatCurrency(g.current)} / ${window.formatCurrency(g.target)}</span>
-              <span class="font-mono text-slate-400">${pct}%</span>
+              <span class="text-slate-400 font-mono">${pct}%</span>
             </div>
             <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
               <div class="bg-brand-500 h-full rounded-full transition-all" style="width: ${pct}%"></div>
             </div>
-            <button onclick="addGoalFunds('${safeId}')" class="w-full py-1.5 bg-slate-900 hover:bg-slate-800 text-brand-400 border border-brand-500/30 rounded-xl text-xs font-bold">+ Abonar Fondo</button>
+            <div class="flex gap-2 pt-1">
+              <button data-id="${safeId}" onclick="contributeGoal(this.dataset.id, 10000)" class="flex-1 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-[11px] font-bold text-emerald-400">+ $10.000</button>
+              <button data-id="${safeId}" onclick="contributeGoal(this.dataset.id, 50000)" class="flex-1 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-[11px] font-bold text-emerald-400">+ $50.000</button>
+            </div>
           </div>
         `;
       }).join('');
@@ -2495,24 +2256,27 @@
         return;
       }
       tbody.innerHTML = list.map(m => {
-        const safeId = window.escapeHTML(m.id);
         const statusMap = {
-          ACTIVE: { label: 'Activo', cls: 'text-emerald-400' },
-          RECOVERING: { label: 'Recuperación', cls: 'text-amber-400' },
-          INJURED: { label: 'Lesionado', cls: 'text-rose-400' }
+          ACTIVE: { label: '🟢 Activo', cls: 'text-emerald-400' },
+          RECOVERING: { label: '🟡 Recuperación', cls: 'text-amber-400' },
+          INJURED: { label: '🔴 Lesionado', cls: 'text-rose-400' }
         };
         const st = statusMap[m.status] || statusMap.ACTIVE;
-        const posText = [m.position, m.pos2, m.pos3].filter(Boolean).join(' / ') || 'Apertura';
+        const safeId = window.escapeHTML(m.id);
+        const positionsText = [m.position, m.pos2, m.pos3].filter(Boolean).map(p => window.escapeHTML(p)).join(' / ') || 'Apertura';
+        const score = m.fenaxScore || 82;
+        const finLabel = m.exempt ? 'Exento' : 'Al Día';
+
         return `
-          <tr onclick="openPlayerDetailModal('${safeId}')" class="hover:bg-slate-900 cursor-pointer transition border-b border-slate-800">
+          <tr data-id="${safeId}" onclick="openPlayerDetailModal(this.dataset.id)" class="hover:bg-slate-900 cursor-pointer transition border-b border-slate-800">
             <td class="p-3.5 font-bold text-white flex items-center gap-2"><img src="${window.escapeHTML(m.avatar || 'https://placehold.co/80x80/064e3b/10b981?text=J')}" class="w-7 h-7 rounded-full object-cover"><span>${window.escapeHTML(m.name)}</span></td>
             <td class="p-3.5 text-amber-400">${window.escapeHTML(m.division || 'SUB18')}</td>
-            <td class="p-3.5 text-slate-300">${window.escapeHTML(posText)}</td>
-            <td class="p-3.5 text-center ${st.cls} font-semibold">${st.label}</td>
-            <td class="p-3.5 text-center font-bold text-purple-400">${Number(m.fenaxScore || 82)}%</td>
-            <td class="p-3.5 text-center text-emerald-400">${m.exempt ? 'Exento' : 'Al Día'}</td>
+            <td class="p-3.5 text-slate-300">${positionsText}</td>
+            <td class="p-3.5 text-center ${st.cls}">${st.label}</td>
+            <td class="p-3.5 text-center font-bold text-purple-400">${score}%</td>
+            <td class="p-3.5 text-center text-emerald-400">${finLabel}</td>
             <td class="p-3.5 text-center" onclick="event.stopPropagation()">
-              <button onclick="deleteMember('${safeId}')" title="Eliminar Jugador" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              <button data-id="${safeId}" onclick="deleteClubMember(this.dataset.id)" class="text-slate-500 hover:text-rose-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
             </td>
           </tr>
         `;
@@ -2520,7 +2284,7 @@
       if (window.lucide) lucide.createIcons();
     };
 
-    window.deleteMember = function(id) {
+    window.deleteClubMember = function(id) {
       if (!window.requireActiveSession()) return;
       window.members = window.members.filter(m => m.id !== id);
       window.saveAllDataLocally();
@@ -2546,21 +2310,27 @@
       window.saveAllDataLocally();
       window.closeModal('add-member-modal');
       document.getElementById('mem-name').value = '';
+      document.getElementById('mem-division').value = '';
+      document.getElementById('mem-position').value = '';
+      document.getElementById('mem-pos2').value = '';
+      document.getElementById('mem-pos3').value = '';
       window.renderApp();
       window.showToast('Jugador registrado', 'success');
     };
 
     window.handlePlayerAvatarUpload = function(e) {
       const file = e.target.files[0];
-      if (!file || !window.activePlayerDetailId) return;
-      const m = window.members.find(x => x.id === window.activePlayerDetailId);
-      if (!m) return;
+      if (!file) return;
       const reader = new FileReader();
       reader.onload = function(evt) {
-        m.avatar = evt.target.result;
-        document.getElementById('pdetail-avatar').src = m.avatar;
-        window.saveAllDataLocally();
-        window.renderClubMembersTable();
+        const img = document.getElementById('pdetail-avatar');
+        if (img) img.src = evt.target.result;
+        const m = window.members.find(x => x.id === window.activePlayerDetailId);
+        if (m) {
+          m.avatar = evt.target.result;
+          window.saveAllDataLocally();
+          window.renderClubMembersTable();
+        }
       };
       reader.readAsDataURL(file);
     };
@@ -2573,10 +2343,17 @@
       document.getElementById('pdetail-avatar').src = m.avatar || 'https://placehold.co/120x120/064e3b/10b981?text=R';
       document.getElementById('pdetail-sport-text').innerText = m.sport || 'Rugby XV';
       document.getElementById('pdetail-division').innerText = m.division || 'SUB18';
-      document.getElementById('pdetail-pos1').innerText = `1ra: ${m.position || 'Apertura'}`;
-      document.getElementById('pdetail-pos2').innerText = `2da: ${m.pos2 || 'N/A'}`;
+      document.getElementById('pdetail-pos1').innerText = '1ra: ' + (m.position || 'Apertura');
+      document.getElementById('pdetail-pos2').innerText = '2da: ' + (m.pos2 || 'N/A');
+
+      const statusBadge = document.getElementById('pdetail-status-badge');
+      if (statusBadge) {
+        statusBadge.innerText = m.status === 'INJURED' ? '🔴 Lesionado' : m.status === 'RECOVERING' ? '🟡 Recuperación' : '🟢 Activo';
+      }
+
       document.getElementById('peval-status-select').value = m.status || 'ACTIVE';
       document.getElementById('peval-pos1-input').value = m.position || '';
+      document.getElementById('peval-pos2-input').value = m.pos2 || '';
       document.getElementById('patt-train-att').value = m.trainAtt ?? 4;
       document.getElementById('patt-match-att').value = m.matchAtt ?? 3;
       document.getElementById('pphys-weight').value = m.weight || '';
@@ -2584,8 +2361,15 @@
       document.getElementById('pfin-exempt-check').checked = !!m.exempt;
       document.getElementById('pfin-amt-cuota').value = m.amtCuota || '';
       document.getElementById('pfin-amt-rifa').value = m.amtRifa || '';
-      document.getElementById('pmed-blood').value = m.bloodGroup || '';
+      document.getElementById('pmed-blood').value = m.bloodType || '';
       document.getElementById('pcnt-phone').value = m.phone || '';
+
+      const trainAtt = Number(m.trainAtt ?? 4);
+      const matchAtt = Number(m.matchAtt ?? 3);
+      const computedScore = Math.min(100, Math.max(40, Math.round(50 + trainAtt * 5 + matchAtt * 6)));
+      document.getElementById('pdetail-score-pct').innerText = computedScore + '%';
+      document.getElementById('pdetail-score-circle').setAttribute('stroke-dasharray', `${computedScore}, 100`);
+
       window.switchPlayerModalTab('eval');
       window.openModal('player-detail-modal');
     };
@@ -2606,8 +2390,8 @@
       const m = window.members.find(x => x.id === window.activePlayerDetailId);
       if (m) {
         m.status = document.getElementById('peval-status-select').value;
-        const newPos = document.getElementById('peval-pos1-input').value.trim();
-        if (newPos) m.position = newPos;
+        m.position = document.getElementById('peval-pos1-input').value.trim() || m.position;
+        m.pos2 = document.getElementById('peval-pos2-input').value.trim();
         m.trainAtt = Number(document.getElementById('patt-train-att').value || 0);
         m.matchAtt = Number(document.getElementById('patt-match-att').value || 0);
         m.weight = document.getElementById('pphys-weight').value;
@@ -2615,174 +2399,17 @@
         m.exempt = document.getElementById('pfin-exempt-check').checked;
         m.amtCuota = document.getElementById('pfin-amt-cuota').value;
         m.amtRifa = document.getElementById('pfin-amt-rifa').value;
-        m.bloodGroup = document.getElementById('pmed-blood').value.trim();
-        m.phone = document.getElementById('pcnt-phone').value.trim();
+        m.bloodType = document.getElementById('pmed-blood').value;
+        m.phone = document.getElementById('pcnt-phone').value;
+        m.fenaxScore = Math.min(100, Math.max(40, Math.round(50 + m.trainAtt * 5 + m.matchAtt * 6)));
         window.saveAllDataLocally();
-        window.renderClubMembersTable();
+        window.renderApp();
       }
       window.closeModal('player-detail-modal');
       window.showToast('Ficha guardada', 'success');
     };
 
-    window.renderPaymentGroupCards = function() {
-      const container = document.getElementById('payment-groups-cards');
-      if (!container) return;
-      
-      const wsGroups = window.paymentGroups.filter(g => g.entity === window.currentEntity);
-      const allGroupNames = wsGroups.map(g => g.name);
-      if (!allGroupNames.includes('General')) {
-        wsGroups.push({ id: 'g_default', entity: window.currentEntity, name: 'General', icon: '🏷️' });
-      }
-      
-      const yearLabelEl = document.getElementById('summary-groups-year-label');
-      if (yearLabelEl) {
-        yearLabelEl.innerText = window.currentMonth === 'ALL' ? `(${window.currentYear})` : `(Mes ${Number(window.currentMonth)+1}/${window.currentYear})`;
-      }
-
-      let txs = window.transactions.filter(t => t.entity === window.currentEntity && new Date(t.date).getFullYear() === window.currentYear);
-      if (window.currentMonth !== 'ALL') {
-        txs = txs.filter(t => new Date(t.date).getMonth() === Number(window.currentMonth));
-      }
-
-      container.innerHTML = wsGroups.map(g => {
-        const groupTxs = txs.filter(t => (t.group || 'General') === g.name);
-        const inc = groupTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-        const exp = groupTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
-        const netPaid = inc - exp;
-        const pending = groupTxs.filter(t => t.status === 'PENDING').reduce((a, b) => a + Number(b.amount), 0);
-        const upcoming = groupTxs.filter(t => t.status === 'UPCOMING').reduce((a, b) => a + Number(b.amount), 0);
-        const netColor = netPaid >= 0 ? 'text-emerald-400' : 'text-rose-400';
-
-        return `
-          <div class="glass-card p-4 rounded-2xl border border-slate-800/90 space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-xs text-white flex items-center gap-2"><span>${g.icon || '📁'}</span> <span>${g.name}</span></span>
-              <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-900 border border-slate-800 text-slate-400 font-mono">${groupTxs.length} mov.</span>
-            </div>
-            <div>
-              <span class="block text-[10px] text-slate-400">Neto Pagado del Mes:</span>
-              <p class="text-xl font-black ${netColor}">${netPaid < 0 ? '-' : ''}${window.formatCurrency(Math.abs(netPaid))}</p>
-            </div>
-            <div class="space-y-1 pt-2 border-t border-slate-800/60 text-xs">
-              <div class="flex justify-between text-emerald-400 font-semibold"><span>+ Ingresos:</span><span>${window.formatCurrency(inc)}</span></div>
-              <div class="flex justify-between text-rose-400 font-semibold"><span>- Egresos:</span><span>${window.formatCurrency(exp)}</span></div>
-            </div>
-            <div class="grid grid-cols-2 gap-2 pt-1">
-              <div class="p-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-center">
-                <span class="block text-[9px] text-rose-400 font-bold uppercase tracking-wider mb-0.5">PENDIENTE</span>
-                <span class="text-xs font-bold text-white">${window.formatCurrency(pending)}</span>
-              </div>
-              <div class="p-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-center">
-                <span class="block text-[9px] text-amber-400 font-bold uppercase tracking-wider mb-0.5">POR PAGAR</span>
-                <span class="text-xs font-bold text-white">${window.formatCurrency(upcoming)}</span>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
-    };
-
-    window.openAddBudgetModal = function() {
-      const select = document.getElementById('budget-concept');
-      const wsCats = window.concepts.filter(c => c.entity === window.currentEntity && c.type === 'EXPENSE');
-      select.innerHTML = wsCats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
-      window.openModal('add-budget-modal');
-    };
-
-    window.addNewBudget = function(e) {
-      e.preventDefault();
-      if (!window.requireActiveSession()) return;
-      const concept = document.getElementById('budget-concept').value;
-      const amount = Number(document.getElementById('budget-amount').value);
-      window.budgets.push({ id: 'b_' + Date.now(), entity: window.currentEntity, concept, amount });
-      window.saveAllDataLocally();
-      window.closeModal('add-budget-modal');
-      window.renderApp();
-      window.showToast('Presupuesto guardado', 'success');
-    };
-
-    window.renderBudgetTable = function() {
-      const tbody = document.getElementById('budget-table-body');
-      if (!tbody) return;
-      const bList = window.budgets.filter(b => b.entity === window.currentEntity);
-      if (bList.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-500">Sin presupuestos definidos.</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = bList.map(b => `<tr class="border-b border-slate-800"><td class="p-3.5 text-white font-bold">${b.concept}</td><td class="p-3.5 text-right">${window.formatCurrency(b.amount)}</td><td class="p-3.5 text-right text-rose-400">$0</td><td class="p-3.5 text-right text-emerald-400">${window.formatCurrency(b.amount)}</td><td class="p-3.5 text-center">0%</td><td class="p-3.5 text-center"></td></tr>`).join('');
-    };
-
-    window.openGoalModal = function() { window.openModal('add-goal-modal'); };
-    window.saveGoal = function(e) {
-      e.preventDefault();
-      if (!window.requireActiveSession()) return;
-      window.savingsGoals.push({ id: 'g_' + Date.now(), entity: window.currentEntity, title: document.getElementById('goal-title').value, target: Number(document.getElementById('goal-target').value), current: Number(document.getElementById('goal-current').value || 0) });
-      window.saveAllDataLocally();
-      window.closeModal('add-goal-modal');
-      window.renderApp();
-      window.showToast('Meta guardada', 'success');
-    };
-    window.renderGoals = function() {
-      const container = document.getElementById('goals-container');
-      if (!container) return;
-      const list = window.savingsGoals.filter(g => g.entity === window.currentEntity);
-      if (list.length === 0) { container.innerHTML = `<div class="col-span-full p-6 text-center text-slate-500">No hay metas.</div>`; return; }
-      container.innerHTML = list.map(g => `<div class="glass-card p-4 rounded-2xl border border-slate-800 space-y-2"><h4 class="font-bold text-sm text-white">${g.title}</h4><p class="text-xs text-emerald-400 font-bold">${window.formatCurrency(g.current)} / ${window.formatCurrency(g.target)}</p></div>`).join('');
-    };
-
-    window.renderClubMembersTable = function() {
-      const tbody = document.getElementById('club-members-table-body');
-      if (!tbody) return;
-      const list = window.members.filter(m => m.entity === window.currentEntity);
-      if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">No hay jugadores registrados.</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = list.map(m => `
-        <tr onclick="openPlayerDetailModal('${m.id}')" class="hover:bg-slate-900 cursor-pointer transition border-b border-slate-800">
-          <td class="p-3.5 font-bold text-white flex items-center gap-2"><img src="${m.avatar || 'https://placehold.co/80x80/064e3b/10b981?text=J'}" class="w-7 h-7 rounded-full object-cover"><span>${m.name}</span></td>
-          <td class="p-3.5 text-amber-400">${m.division || 'SUB18'}</td>
-          <td class="p-3.5 text-slate-300">${m.position || 'Apertura'}</td>
-          <td class="p-3.5 text-center text-emerald-400">Activo</td>
-          <td class="p-3.5 text-center font-bold text-purple-400">82%</td>
-          <td class="p-3.5 text-center text-emerald-400">Al Día</td>
-          <td class="p-3.5 text-center"></td>
-        </tr>
-      `).join('');
-    };
-
-    window.addNewMember = function(e) {
-      e.preventDefault();
-      if (!window.requireActiveSession()) return;
-      window.members.push({
-        id: 'm_' + Date.now(), entity: window.currentEntity,
-        name: document.getElementById('mem-name').value,
-        division: document.getElementById('mem-division').value,
-        position: document.getElementById('mem-position').value,
-        status: 'ACTIVE'
-      });
-      window.saveAllDataLocally();
-      window.closeModal('add-member-modal');
-      window.renderApp();
-      window.showToast('Jugador registrado', 'success');
-    };
-
-    window.openPlayerDetailModal = function(id) {
-      window.activePlayerDetailId = id;
-      const m = window.members.find(x => x.id === id);
-      if (!m) return;
-      document.getElementById('pdetail-name').innerText = m.name;
-      window.openModal('player-detail-modal');
-    };
-    window.switchPlayerModalTab = function(t) {
-      ['eval', 'physical', 'finances', 'medical', 'contact'].forEach(k => {
-        document.getElementById(`pview-${k}`)?.classList.toggle('hidden', k !== t);
-      });
-    };
-    window.exportPlayerFichaPDF = function() { window.print(); };
-    window.savePlayerEvaluationFromModal = function() { window.closeModal('player-detail-modal'); window.showToast('Ficha guardada', 'success'); };
-
-    // --- RUGBY MATCH SQUAD LOGIC ---
+    // --- RUGBY MATCH SQUAD LOGIC (Optimized) ---
     window.renderMatchSquadModule = function() {
       const select = document.getElementById('match-squad-selector');
       if (!select) return;
@@ -2795,7 +2422,7 @@
           name: 'Plantel Principal',
           rival: '',
           tournament: '',
-          date: new Date().toISOString().split('T')[0],
+          date: window.getTodayLocalStr(),
           venue: '',
           selections: {}
         });
@@ -2807,7 +2434,7 @@
         window.activeMatchSquadId = wsSquads[0].id;
       }
 
-      select.innerHTML = wsSquads.map(s => `<option value="${s.id}" ${s.id === window.activeMatchSquadId ? 'selected' : ''}>${s.name}</option>`).join('');
+      select.innerHTML = wsSquads.map(s => `<option value="${window.escapeHTML(s.id)}" ${s.id === window.activeMatchSquadId ? 'selected' : ''}>${window.escapeHTML(s.name)}</option>`).join('');
 
       const activeSquad = wsSquads.find(s => s.id === window.activeMatchSquadId) || wsSquads[0];
       const rInput = document.getElementById('msq-rival');
@@ -2817,7 +2444,7 @@
 
       if (rInput && rInput !== document.activeElement) rInput.value = activeSquad.rival || '';
       if (tInput && tInput !== document.activeElement) tInput.value = activeSquad.tournament || '';
-      if (dInput && dInput !== document.activeElement) dInput.value = activeSquad.date || new Date().toISOString().split('T')[0];
+      if (dInput && dInput !== document.activeElement) dInput.value = activeSquad.date || window.getTodayLocalStr();
       if (vInput && vInput !== document.activeElement) vInput.value = activeSquad.venue || '';
 
       const container = document.getElementById('match-squad-positions-container');
@@ -2871,7 +2498,7 @@
                   </div>
                   <select onchange="updateMatchSquadSelection('${pos.num}', this.value)" class="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white max-w-[150px]">
                     <option value="">-- Seleccionar --</option>
-                    ${wsMembers.map(m => `<option value="${m.id}" ${selectedPlayerId === m.id ? 'selected' : ''}>${m.name} (${m.position || 'Gen'})</option>`).join('')}
+                    ${wsMembers.map(m => `<option value="${window.escapeHTML(m.id)}" ${selectedPlayerId === m.id ? 'selected' : ''}>${window.escapeHTML(m.name)} (${window.escapeHTML(m.position || 'Gen')})</option>`).join('')}
                   </select>
                 </div>
               `;
@@ -2888,17 +2515,17 @@
 
     window.createNewMatchSquad = function() {
       if (!window.requireActiveSession()) return;
-      const name = prompt('Nombre de la nueva nómina:', 'Plantel Partido');
-      if (!name || !name.trim()) return;
+      const wsSquads = window.matchSquads.filter(s => s.entity === window.currentEntity);
+      const name = `Nómina #${wsSquads.length + 1}`;
 
       const newId = 'msq_' + Date.now();
       window.matchSquads.push({
         id: newId,
         entity: window.currentEntity,
-        name: name.trim(),
+        name: name,
         rival: '',
         tournament: '',
-        date: new Date().toISOString().split('T')[0],
+        date: window.getTodayLocalStr(),
         venue: '',
         selections: {}
       });
@@ -2940,6 +2567,292 @@
       window.saveAllDataLocally();
     };
 
+    // EXECUTIVE BALANCE REPORT ENGINE (Monthly & Annual Support)
+    window.setReportMode = function(mode) {
+      window.reportMode = mode;
+      const btnM = document.getElementById('btn-rep-monthly');
+      const btnA = document.getElementById('btn-rep-annual');
+      if (btnM && btnA) {
+        if (mode === 'MONTHLY') {
+          btnM.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white';
+          btnA.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white';
+        } else {
+          btnA.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white';
+          btnM.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white';
+        }
+      }
+      window.generateAIDetailedReport();
+    };
+
+    window.generateAIDetailedReport = function() {
+      const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+      const isAnnual = window.reportMode === 'ANNUAL';
+      const activeMonthIdx = window.currentMonth === 'ALL' ? new Date().getMonth() : Number(window.currentMonth);
+      const periodLabel = isAnnual ? `AÑO COMPLETO ${window.currentYear}` : `${monthNames[activeMonthIdx].toUpperCase()} ${window.currentYear}`;
+
+      const badgeEl = document.getElementById('rep-badge-mode');
+      const titleEl = document.getElementById('rep-title');
+      const subEl = document.getElementById('rep-subtitle');
+      if (badgeEl) badgeEl.innerText = isAnnual ? 'INFORME ANUAL CONSOLIDADO' : 'INFORME EJECUTIVO MENSUAL';
+      if (titleEl) titleEl.innerText = `BALANCE ${window.currentEntity.toUpperCase()}`;
+      if (subEl) subEl.innerText = periodLabel;
+
+      const allEntityTxs = window.transactions.filter(t => t.entity === window.currentEntity);
+      const yearTxs = allEntityTxs.filter(t => window.parseLocalDate(t.date).getFullYear() === window.currentYear);
+
+      // Carryover / Initial Balance
+      let initialBalance = 0;
+      if (window.carryoverActive) {
+        if (isAnnual) {
+          const priorYearsTxs = allEntityTxs.filter(t => window.parseLocalDate(t.date).getFullYear() < window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
+          const pInc = priorYearsTxs.filter(t => t.type === 'INCOME').reduce((a, b) => a + Number(b.amount), 0);
+          const pExp = priorYearsTxs.filter(t => t.type === 'EXPENSE').reduce((a, b) => a + Number(b.amount), 0);
+          initialBalance = pInc - pExp;
+        } else {
+          const priorTxs = allEntityTxs.filter(t => {
+            const d = window.parseLocalDate(t.date);
+            const yr = d.getFullYear();
+            const mo = d.getMonth();
+            return (yr < window.currentYear || (yr === window.currentYear && mo < activeMonthIdx)) && (t.status === 'PAID' || t.status === 'PENDING');
+          });
+          const pInc = priorTxs.filter(t => t.type === 'INCOME').reduce((a, b) => a + Number(b.amount), 0);
+          const pExp = priorTxs.filter(t => t.type === 'EXPENSE').reduce((a, b) => a + Number(b.amount), 0);
+          initialBalance = pInc - pExp;
+        }
+      }
+
+      const periodTxs = isAnnual ? yearTxs : yearTxs.filter(t => window.parseLocalDate(t.date).getMonth() === activeMonthIdx);
+      const executedTxs = periodTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING');
+      const upcomingTxs = periodTxs.filter(t => t.status === 'UPCOMING');
+
+      const incomes = executedTxs.filter(t => t.type === 'INCOME');
+      const expenses = executedTxs.filter(t => t.type === 'EXPENSE');
+
+      const totalInc = incomes.reduce((a, b) => a + Number(b.amount), 0);
+      const totalExp = expenses.reduce((a, b) => a + Number(b.amount), 0);
+      const totalUpcoming = upcomingTxs.filter(t => t.type === 'EXPENSE').reduce((a, b) => a + Number(b.amount), 0);
+      const finalBalance = initialBalance + totalInc - totalExp;
+      const savingsRate = totalInc > 0 ? Math.round(((totalInc - totalExp) / totalInc) * 100) : 0;
+
+      // Update Top KPIs
+      document.getElementById('rep-initial-balance').innerText = (initialBalance < 0 ? '-' : '') + window.formatCurrency(Math.abs(initialBalance));
+      document.getElementById('rep-kpi-incomes').innerText = window.formatCurrency(totalInc);
+      document.getElementById('rep-kpi-expenses').innerText = window.formatCurrency(totalExp);
+      const marginEl = document.getElementById('rep-kpi-margin');
+      if (marginEl) {
+        marginEl.innerText = `${savingsRate}%`;
+        marginEl.className = `text-lg sm:text-xl font-black mt-1 ${savingsRate >= 0 ? 'text-amber-400' : 'text-rose-400'}`;
+      }
+
+      document.getElementById('rep-inc-count').innerText = `${incomes.length} mov.`;
+      document.getElementById('rep-exp-count').innerText = `${expenses.length} mov.`;
+      document.getElementById('rep-total-incomes').innerText = window.formatCurrency(totalInc);
+      document.getElementById('rep-total-expenses').innerText = window.formatCurrency(totalExp);
+
+      // Group Incomes by Concept
+      const incByCat = {};
+      incomes.forEach(t => { incByCat[t.concept] = (incByCat[t.concept] || 0) + Number(t.amount); });
+      const incEntries = Object.entries(incByCat).sort((a, b) => b[1] - a[1]);
+
+      const incListEl = document.getElementById('rep-incomes-list');
+      if (incEntries.length === 0) {
+        incListEl.innerHTML = `<p class="text-slate-500 italic">Sin ingresos registrados en el período.</p>`;
+      } else {
+        incListEl.innerHTML = incEntries.map(([cat, amt]) => {
+          const pct = totalInc > 0 ? ((amt / totalInc) * 100).toFixed(1) : 0;
+          return `
+            <div class="flex items-center justify-between py-1 border-b border-slate-900/80">
+              <span class="flex items-center gap-2 text-slate-200"><span class="w-2 h-2 rounded-full bg-brand-400"></span><span>${window.escapeHTML(cat)}</span> <span class="text-[10px] text-slate-400 font-mono">(${pct}%)</span></span>
+              <span class="font-bold text-brand-400">${window.formatCurrency(amt)}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Group Expenses by Concept
+      const expByCat = {};
+      expenses.forEach(t => { expByCat[t.concept] = (expByCat[t.concept] || 0) + Number(t.amount); });
+      const expEntries = Object.entries(expByCat).sort((a, b) => b[1] - a[1]);
+
+      const expListEl = document.getElementById('rep-expenses-list');
+      if (expEntries.length === 0) {
+        expListEl.innerHTML = `<p class="text-slate-500 italic">Sin gastos registrados en el período.</p>`;
+      } else {
+        expListEl.innerHTML = expEntries.map(([cat, amt]) => {
+          const pct = totalExp > 0 ? ((amt / totalExp) * 100).toFixed(1) : 0;
+          return `
+            <div class="flex items-center justify-between py-1 border-b border-slate-900/80">
+              <span class="flex items-center gap-2 text-slate-200"><span class="w-2 h-2 rounded-full bg-rose-400"></span><span>${window.escapeHTML(cat)}</span> <span class="text-[10px] text-slate-400 font-mono">(${pct}%)</span></span>
+              <span class="font-bold text-rose-400">${window.formatCurrency(amt)}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Render Doughnut Charts inside Report
+      if (typeof Chart !== 'undefined') {
+        if (repChartIncomes) repChartIncomes.destroy();
+        const ctxInc = document.getElementById('rep-chart-incomes')?.getContext('2d');
+        if (ctxInc) {
+          repChartIncomes = new Chart(ctxInc, {
+            type: 'doughnut',
+            data: {
+              labels: incEntries.length > 0 ? incEntries.map(e => e[0]) : ['Sin Ingresos'],
+              datasets: [{
+                data: incEntries.length > 0 ? incEntries.map(e => e[1]) : [1],
+                backgroundColor: incEntries.length > 0 ? ['#10b981', '#34d399', '#059669', '#06b6d4', '#38bdf8'] : ['#1e293b'],
+                borderWidth: 0
+              }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#9ca3af', font: { size: 10 } } } } }
+          });
+        }
+
+        if (repChartExpenses) repChartExpenses.destroy();
+        const ctxExp = document.getElementById('rep-chart-expenses')?.getContext('2d');
+        if (ctxExp) {
+          repChartExpenses = new Chart(ctxExp, {
+            type: 'doughnut',
+            data: {
+              labels: expEntries.length > 0 ? expEntries.map(e => e[0]) : ['Sin Gastos'],
+              datasets: [{
+                data: expEntries.length > 0 ? expEntries.map(e => e[1]) : [1],
+                backgroundColor: expEntries.length > 0 ? ['#f43f5e', '#fb7185', '#e11d48', '#f59e0b', '#a855f7', '#ec4899'] : ['#1e293b'],
+                borderWidth: 0
+              }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#9ca3af', font: { size: 10 } } } } }
+          });
+        }
+      }
+
+      // Toggle Monthly vs Annual Specific Sections
+      const annualSec = document.getElementById('rep-annual-section');
+      const monthlySec = document.getElementById('rep-monthly-section');
+
+      if (isAnnual) {
+        annualSec?.classList.remove('hidden');
+        monthlySec?.classList.add('hidden');
+
+        // Build 12-Month Breakdown Table & Bar Chart
+        const mInc = new Array(12).fill(0);
+        const mExp = new Array(12).fill(0);
+        yearTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING').forEach(t => {
+          const m = window.parseLocalDate(t.date).getMonth();
+          if (t.type === 'INCOME') mInc[m] += Number(t.amount);
+          else mExp[m] += Number(t.amount);
+        });
+
+        let runningAcc = initialBalance;
+        const tbody = document.getElementById('rep-annual-table-body');
+        if (tbody) {
+          tbody.innerHTML = monthNames.map((mName, idx) => {
+            const net = mInc[idx] - mExp[idx];
+            runningAcc += net;
+            return `
+              <tr class="hover:bg-slate-900/50">
+                <td class="py-2 px-3 font-bold text-white">${mName}</td>
+                <td class="py-2 px-3 text-right text-brand-400 font-mono">${window.formatCurrency(mInc[idx])}</td>
+                <td class="py-2 px-3 text-right text-rose-400 font-mono">${window.formatCurrency(mExp[idx])}</td>
+                <td class="py-2 px-3 text-right font-bold font-mono ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${net < 0 ? '-' : ''}${window.formatCurrency(Math.abs(net))}</td>
+                <td class="py-2 px-3 text-right font-black font-mono text-sky-400">${runningAcc < 0 ? '-' : ''}${window.formatCurrency(Math.abs(runningAcc))}</td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        if (typeof Chart !== 'undefined') {
+          if (repChartAnnualBars) repChartAnnualBars.destroy();
+          const ctxAnn = document.getElementById('rep-chart-annual-bars')?.getContext('2d');
+          if (ctxAnn) {
+            repChartAnnualBars = new Chart(ctxAnn, {
+              type: 'bar',
+              data: {
+                labels: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
+                datasets: [
+                  { label: 'Ingresos', data: mInc, backgroundColor: '#10b981', borderRadius: 5 },
+                  { label: 'Egresos', data: mExp, backgroundColor: '#f43f5e', borderRadius: 5 }
+                ]
+              },
+              options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#9ca3af' } } } }
+            });
+          }
+        }
+      } else {
+        annualSec?.classList.add('hidden');
+        monthlySec?.classList.remove('hidden');
+
+        // Monthly Payment Groups Breakdown
+        const grpGrid = document.getElementById('rep-monthly-groups-grid');
+        if (grpGrid) {
+          const groupNames = [...new Set(periodTxs.map(t => t.group || 'General'))];
+          if (groupNames.length === 0) {
+            grpGrid.innerHTML = `<p class="text-slate-500 italic col-span-full">Sin movimientos agrupados en este mes.</p>`;
+          } else {
+            grpGrid.innerHTML = groupNames.map(gName => {
+              const gTxs = periodTxs.filter(t => (t.group || 'General') === gName);
+              const gPaid = gTxs.filter(t => t.status === 'PAID' || t.status === 'PENDING').reduce((a, b) => a + (b.type === 'INCOME' ? Number(b.amount) : -Number(b.amount)), 0);
+              const gUpc = gTxs.filter(t => t.status === 'UPCOMING').reduce((a, b) => a + Number(b.amount), 0);
+              return `
+                <div class="p-3.5 bg-slate-900/90 rounded-2xl border border-slate-800 space-y-1.5">
+                  <div class="flex justify-between items-center">
+                    <span class="font-bold text-white">📁 ${window.escapeHTML(gName)}</span>
+                    <span class="text-[10px] text-slate-400 font-mono">${gTxs.length} mov.</span>
+                  </div>
+                  <div class="flex justify-between text-[11px]"><span class="text-slate-400">Neto Ejecutado:</span><span class="font-bold ${gPaid >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${gPaid < 0 ? '-' : ''}${window.formatCurrency(Math.abs(gPaid))}</span></div>
+                  <div class="flex justify-between text-[11px]"><span class="text-slate-400">Por Pagar:</span><span class="font-bold text-amber-400">${window.formatCurrency(gUpc)}</span></div>
+                </div>
+              `;
+            }).join('');
+          }
+        }
+      }
+
+      // Final Consolidated Summary
+      document.getElementById('rep-sum-initial').innerText = (initialBalance < 0 ? '-' : '') + window.formatCurrency(Math.abs(initialBalance));
+      document.getElementById('rep-sum-incomes').innerText = window.formatCurrency(totalInc);
+      document.getElementById('rep-sum-expenses').innerText = window.formatCurrency(totalExp);
+      document.getElementById('rep-sum-upcoming').innerText = window.formatCurrency(totalUpcoming);
+      
+      const finalFormatted = (finalBalance < 0 ? '-' : '') + window.formatCurrency(Math.abs(finalBalance));
+      const sumFinalEl = document.getElementById('rep-sum-final');
+      const badgeFinalEl = document.getElementById('rep-final-badge');
+      sumFinalEl.innerText = finalFormatted;
+      badgeFinalEl.innerText = finalFormatted;
+      sumFinalEl.className = finalBalance >= 0 ? 'text-sky-400' : 'text-rose-400';
+      badgeFinalEl.className = `text-3xl font-black ${finalBalance >= 0 ? 'text-sky-400' : 'text-rose-400'}`;
+
+      document.getElementById('rep-footer-msg').innerText = `Resultado ${isAnnual ? 'anual' : 'mensual'} (${periodLabel}) — Saldo final disponible: ${finalFormatted}`;
+      if (window.lucide) lucide.createIcons();
+    };
+
+    window.downloadReportAsImage = async function() {
+      const target = document.getElementById('printable-infographic');
+      if (!target) return;
+      if (typeof html2canvas === 'undefined') {
+        window.showToast('Librería de imagen no cargada', 'error');
+        return;
+      }
+
+      window.showToast('Generando imagen del reporte...', 'info');
+      try {
+        const canvas = await html2canvas(target, {
+          backgroundColor: '#070a13',
+          scale: 2,
+          useCORS: true,
+          logging: false
+        });
+        const link = document.createElement('a');
+        const periodTag = window.reportMode === 'ANNUAL' ? `Anual_${window.currentYear}` : `Mensual_${window.currentYear}`;
+        link.download = `Balance_${window.currentEntity.replace(/\s+/g, '_')}_${periodTag}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        window.showToast('Imagen descargada con éxito', 'success');
+      } catch (err) {
+        window.showToast('Error al exportar imagen: ' + err.message, 'error');
+      }
+    };
+
     window.processReceiptImage = function(e) {
       const file = e.target.files[0];
       if (file) {
@@ -2953,21 +2866,18 @@
       const box = document.getElementById('ai-chat-box');
       if (!input || !input.value.trim()) return;
       const userMsg = input.value.trim();
-      const userDiv = document.createElement('div');
-      userDiv.className = 'p-2.5 bg-purple-600/30 border border-purple-500/30 rounded-xl text-right text-white';
-      userDiv.textContent = userMsg;
-      box.appendChild(userDiv);
+      box.innerHTML += `<div class="p-2.5 bg-purple-600/30 border border-purple-500/30 rounded-xl text-right text-white">${window.escapeHTML(userMsg)}</div>`;
       input.value = '';
+      box.scrollTop = box.scrollHeight;
 
-      // Contextual smart financial summary response
-      const txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
+      const txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear);
       const inc = txs.filter(t => t.type === 'INCOME').reduce((a, b) => a + Number(b.amount), 0);
       const exp = txs.filter(t => t.type === 'EXPENSE').reduce((a, b) => a + Number(b.amount), 0);
-      const replyDiv = document.createElement('div');
-      replyDiv.className = 'p-3 bg-slate-900 rounded-xl text-slate-300 border border-slate-800';
-      replyDiv.textContent = `🤖 Resumen (${window.currentEntity} - ${window.currentYear}): Ingresos por ${window.formatCurrency(inc)}, Egresos por ${window.formatCurrency(exp)} y Saldo Neto de ${window.formatCurrency(inc - exp)}.`;
-      box.appendChild(replyDiv);
-      box.scrollTop = box.scrollHeight;
+      const reply = `En ${window.escapeHTML(window.currentEntity)} (${window.currentYear}), registras ${window.formatCurrency(inc)} en ingresos y ${window.formatCurrency(exp)} en egresos (balance: ${window.formatCurrency(inc - exp)}).`;
+      setTimeout(() => {
+        box.innerHTML += `<div class="p-2.5 bg-slate-900 border border-slate-800 rounded-xl text-slate-300">🤖 ${reply}</div>`;
+        box.scrollTop = box.scrollHeight;
+      }, 300);
     };
 
     // Dashboard Stats & Robust Chart Rendering Engine
@@ -2977,9 +2887,12 @@
       let carryoverBalance = 0;
       if (window.currentMonth !== 'ALL' && window.carryoverActive) {
         const selectedMonthNum = Number(window.currentMonth);
-        const prevTxs = txs.filter(t => {
+        const prevTxs = window.transactions.filter(t => {
+          if (t.entity !== window.currentEntity) return false;
           const d = window.parseLocalDate(t.date);
-          return d.getMonth() < selectedMonthNum;
+          const yr = d.getFullYear();
+          const mo = d.getMonth();
+          return yr < window.currentYear || (yr === window.currentYear && mo < selectedMonthNum);
         });
         const prevInc = prevTxs.filter(t => t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
         const prevExp = prevTxs.filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING')).reduce((a, b) => a + Number(b.amount), 0);
@@ -2996,19 +2909,25 @@
       
       let totalAvailable = carryoverBalance + (inc - exp);
 
-      // Calculate budget execution percentage dynamically
-      const wsBudgets = window.budgets.filter(b => b.entity === window.currentEntity);
-      const totalBudgetLimit = wsBudgets.reduce((acc, b) => acc + (window.currentMonth === 'ALL' ? Number(b.amount) * 12 : Number(b.amount)), 0);
-      const budgetPct = totalBudgetLimit > 0 ? Math.round((exp / totalBudgetLimit) * 100) : 0;
-
       document.getElementById('stat-income').innerText = window.formatCurrency(inc);
       document.getElementById('stat-expense').innerText = window.formatCurrency(exp);
-      document.getElementById('stat-balance').innerText = window.formatCurrency(totalAvailable);
-      document.getElementById('stat-budget-pct').innerText = `${budgetPct}%`;
-      const budgetBar = document.getElementById('stat-budget-bar');
-      if (budgetBar) {
-        budgetBar.style.width = `${Math.min(100, budgetPct)}%`;
-        budgetBar.className = `h-full rounded-full transition-all duration-300 ${budgetPct > 100 ? 'bg-rose-500' : 'bg-amber-400'}`;
+      document.getElementById('stat-balance').innerText = (totalAvailable < 0 ? '-' : '') + window.formatCurrency(Math.abs(totalAvailable));
+
+      // Budget execution percentage KPI
+      const wsBudgets = window.budgets.filter(b => b.entity === window.currentEntity);
+      const totalBudgeted = wsBudgets.reduce((a, b) => a + Number(b.amount), 0);
+      const pctEl = document.getElementById('stat-budget-pct');
+      const barEl = document.getElementById('stat-budget-bar');
+      if (totalBudgeted > 0) {
+        const executedBudgeted = currentMonthTxs
+          .filter(t => t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING') && wsBudgets.some(b => b.concept === t.concept))
+          .reduce((a, b) => a + Number(b.amount), 0);
+        const pct = Math.round((executedBudgeted / totalBudgeted) * 100);
+        if (pctEl) pctEl.innerText = `${pct}%`;
+        if (barEl) barEl.style.width = `${Math.min(100, pct)}%`;
+      } else {
+        if (pctEl) pctEl.innerText = '0%';
+        if (barEl) barEl.style.width = '0%';
       }
     };
 
@@ -3017,6 +2936,7 @@
 
       const txs = window.transactions.filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === window.currentYear && (t.status === 'PAID' || t.status === 'PENDING'));
 
+      // Monthly comparison
       const monthlyIncome = new Array(12).fill(0);
       const monthlyExpense = new Array(12).fill(0);
 
@@ -3042,8 +2962,13 @@
         });
       }
 
+      // Category distribution (respects selected month if filtered)
+      let catTxs = txs.filter(t => t.type === 'EXPENSE');
+      if (window.currentMonth !== 'ALL') {
+        catTxs = catTxs.filter(t => window.parseLocalDate(t.date).getMonth() === Number(window.currentMonth));
+      }
       const catMap = {};
-      txs.filter(t => t.type === 'EXPENSE').forEach(t => {
+      catTxs.forEach(t => {
         catMap[t.concept] = (catMap[t.concept] || 0) + Number(t.amount);
       });
       const catLabels = Object.keys(catMap);
@@ -3056,15 +2981,21 @@
           type: 'doughnut',
           data: {
             labels: catLabels.length > 0 ? catLabels : ['Sin Gastos'],
-            datasets: [{ data: catData.length > 0 ? catData : [1], backgroundColor: ['#10b981', '#f43f5e', '#38bdf8', '#a855f7', '#f59e0b', '#ec4899'] }]
+            datasets: [{ data: catData.length > 0 ? catData : [1], backgroundColor: catData.length > 0 ? ['#10b981', '#f43f5e', '#38bdf8', '#a855f7', '#f59e0b', '#ec4899'] : ['#1e293b'] }]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: '#9ca3af' } } } }
         });
       }
 
+      // Interannual comparison (Income & Expense)
       const interannualIncome = window.availableYears.map(yr => {
         return window.transactions
           .filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === Number(yr) && t.type === 'INCOME' && (t.status === 'PAID' || t.status === 'PENDING'))
+          .reduce((a, b) => a + Number(b.amount), 0);
+      });
+      const interannualExpense = window.availableYears.map(yr => {
+        return window.transactions
+          .filter(t => t.entity === window.currentEntity && window.parseLocalDate(t.date).getFullYear() === Number(yr) && t.type === 'EXPENSE' && (t.status === 'PAID' || t.status === 'PENDING'))
           .reduce((a, b) => a + Number(b.amount), 0);
       });
 
@@ -3075,7 +3006,10 @@
           type: 'line',
           data: {
             labels: window.availableYears.map(y => `Año ${y}`),
-            datasets: [{ label: 'Ingresos Totales', data: interannualIncome, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.3 }]
+            datasets: [
+              { label: 'Ingresos Totales', data: interannualIncome, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.3 },
+              { label: 'Egresos Totales', data: interannualExpense, borderColor: '#f43f5e', backgroundColor: 'rgba(244, 63, 94, 0.1)', fill: true, tension: 0.3 }
+            ]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#9ca3af' } } } }
         });
@@ -3092,10 +3026,8 @@
       window.renderGoals();
       window.renderClubMembersTable();
       window.renderMatchSquadModule();
+      window.generateAIDetailedReport();
       window.renderCharts();
-      if (window.activeTab === 'infographic') {
-        window.generateAIDetailedReport();
-      }
       if (window.lucide) lucide.createIcons();
     };
 
